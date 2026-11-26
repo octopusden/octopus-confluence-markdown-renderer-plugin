@@ -52,6 +52,16 @@ so there is no need to open the macro settings to see where the markdown is take
 The "Edit ´Markdown Renderer Plugin Macro´ Macro" screen is larger than the standard Confluence macro dialog: up to 1100 px wide and 900 px high (at most 92% of the window width and 88% of its height).
 The parameters take 35% of the width and the preview the other 65%, and the input fields fill their column, so there is no horizontal scrolling. Other macros' dialogs are not affected.
 
+### All sources
+
+| Name                  | Required | Default Value | Description                                                  |
+| --------------------- | -------- | ------------- | ------------------------------------------------------------ |
+| Show raw HTML as text | N        | on            | On: HTML tags in the markdown are shown as text. Off: they are rendered as is |
+
+> **Note:** with "Show raw HTML as text" off, anyone who can change the markdown (for a Git source with the ref switcher: anyone who can push a branch matching Ref Filter)
+> can run script in the session of everyone who opens the page. Turn it off only for sources and refs you fully trust.
+> A macro saved before this parameter existed has it on, so tags such as `<br>` or `<details>` in its markdown are now shown as text until the parameter is turned off.
+
 ### Git Parameters
 | Name                  | Required | Default Value | Description                                                  |
 | --------------------- | -------- | ------------- | ------------------------------------------------------------ |
@@ -90,8 +100,11 @@ Picking a ref reloads the page with `?mdref=<ref id>` in the URL, so the link ca
 * `mdref` applies to every macro with a ref switcher on the page.
 * The drop-down is shown on page view and macro preview only, exports (PDF, Word, ...) render Branch.
 
-> **Note:** markdown may contain raw HTML, which is rendered as is. Anyone who can push to a ref matching the filter can make
-> a page show their content through a `mdref` link, so keep the filter to refs you trust (e.g. release branches and tags).
+Ref Filter is a regular expression, matched against the refs with a time limit of 5 seconds in total (the drop-down then shows "Could not load branches and tags" and `mdref` is ignored).
+Administrators can change the limit with the JVM option `-Dmdrenderer.refFilterTimeoutMs=<milliseconds>`.
+
+> **Note:** anyone who can push to a ref matching the filter can make a page show their content through a `mdref` link, so keep the filter to refs you trust (e.g. release branches and tags).
+> With "Show raw HTML as text" off (see [All sources](#all-sources)) this also lets them run script in the viewer's session.
 
 ### Subversion Parameters
 
@@ -119,6 +132,7 @@ Images can be embedded in two ways:
 * Through their relative path to the markdown file being rendered (Git only; `png`, `jpg`, `jpeg`, `gif`, `svg` and `webp`). Absolute addresses are left as they are.
 
 A markdown file larger than 10 MB is not loaded, whatever the source (for Git this also applies to an image).
+Images of one markdown file are embedded up to 10 MB in total, each image is loaded once however often it is used; the images over that limit keep their path.
 
 Supported Confluence extensions:
 * Tables

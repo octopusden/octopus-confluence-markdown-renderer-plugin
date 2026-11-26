@@ -57,12 +57,17 @@ public final class UrlText {
                 return new String(readCapped(inputStream, connection.getContentLengthLong()), StandardCharsets.UTF_8);
             }
         } catch (MalformedURLException e) {
-            return "Exception[" + HtmlUtil.htmlEncode(e.toString()) + "] during URL creation.";
+            return "Exception[" + HtmlUtil.htmlEncode(withoutCredentials(e.toString())) + "] during URL creation.";
         } catch (TooLargeException e) {
             return HtmlUtil.htmlEncode(e.getMessage());
         } catch (IOException e) {
-            return "Exception[" + HtmlUtil.htmlEncode(e.toString()) + "] during connection opening.";
+            return "Exception[" + HtmlUtil.htmlEncode(withoutCredentials(e.toString())) + "] during connection opening.";
         }
+    }
+
+    // the message of an exception often quotes the address as given, with the user:password within it, and every viewer reads it
+    private static String withoutCredentials(String text) {
+        return text.replaceAll("(?<=//)[^/\\s]*@", "");
     }
 
     /**

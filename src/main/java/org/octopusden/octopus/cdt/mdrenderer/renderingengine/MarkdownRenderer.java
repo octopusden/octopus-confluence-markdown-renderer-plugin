@@ -7,8 +7,10 @@ import com.vladsch.flexmark.html.HtmlRenderer;
 import com.vladsch.flexmark.parser.Parser;
 import com.vladsch.flexmark.util.data.MutableDataSet;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -28,7 +30,19 @@ public class MarkdownRenderer {
     // shortcut: counted on the fetched markdown (inlined images included), not on the final html
     static final int MULTI_FILE_CHARS_LIMIT = 3_000_000;
 
+    private final boolean escapeHtml;
+
+    /** Raw HTML in the markdown is shown as text: the safe default, see {@link #MarkdownRenderer(boolean)}. */
     public MarkdownRenderer() {
+        this(true);
+    }
+
+    /**
+     * @param escapeHtml true shows raw HTML in the markdown as text. false renders it as is, so anyone who can change
+     *                   the markdown (e.g. push to a branch) can run script in the page viewer's session.
+     */
+    public MarkdownRenderer(boolean escapeHtml) {
+        this.escapeHtml = escapeHtml;
     }
 
     public String fetchAndRender(IMarkdownFetcher iMarkdownFetcher) {
@@ -44,20 +58,23 @@ public class MarkdownRenderer {
     public String fetchAndRender(Map<String, IMarkdownFetcher> fetchers, boolean fileHeaders) {
         ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Math.min(FETCH_THREADS, fetchers.size())));
         try {
-            List<String> paths = new ArrayList<>();
-            List<Future<String>> pending = new ArrayList<>();
-            fetchers.forEach((path, fetcher) -> {
-                paths.add(path);
-                pending.add(pool.submit(fetcher::fetch));
-            });
+            List<String> paths = new ArrayList<>(fetchers.keySet());
+            List<IMarkdownFetcher> sources = new ArrayList<>(fetchers.values());
+            // only a few files are fetched ahead of the one being rendered: stopping at the size limit then
+            // stops the downloads too, and the results waiting in memory stay few
+            Deque<Future<String>> pending = new ArrayDeque<>();
+            int submitted = 0;
 
             StringBuilder html = new StringBuilder();
             long total = 0;
             int shown = 0;
             for (int i = 0; i < paths.size(); i++) {
+                while (submitted < paths.size() && submitted < i + FETCH_THREADS) {
+                    pending.add(pool.submit(sources.get(submitted++)::fetch));
+                }
                 String markdown;
                 try {
-                    markdown = pending.get(i).get();
+                    markdown = pending.poll().get();
                 } catch (ExecutionException e) {
                     markdown = "Exception[" + HtmlUtil.htmlEncode(String.valueOf(e.getCause())) + "] during fetching.";
                 } catch (InterruptedException e) {
@@ -91,6 +108,7 @@ public class MarkdownRenderer {
             MutableDataSet options = new MutableDataSet()
                     .set(HtmlRenderer.INDENT_SIZE, 2)
                     .set(HtmlRenderer.PERCENT_ENCODE_URLS, true)
+                    .set(HtmlRenderer.ESCAPE_HTML, escapeHtml)
                     .set(TablesExtension.COLUMN_SPANS, false)
                     .set(TablesExtension.APPEND_MISSING_COLUMNS, true)
                     .set(TablesExtension.DISCARD_EXTRA_COLUMNS, true)

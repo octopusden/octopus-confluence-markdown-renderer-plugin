@@ -42,6 +42,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
     private static final String REF_SWITCHER_PARM = "refSwitcher";
     private static final String REF_FILTER_PARM = "refFilter";
     private static final String HIDE_FILE_HEADERS_PARM = "hideFileHeaders";
+    private static final String ESCAPE_HTML_PARM = "escapeHtml";
     private static final String SVN_BRANCH_PATH_PARM = "svnBranchPath";
     private static final String PLAIN_URL_PARM = "plainUrl";
     private static final String PLAIN_URL_LABEL = "Plain URL";
@@ -76,7 +77,9 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
         } else {
             try {
                 String branch, projectKey, pathMdFile;
-                MarkdownRenderer markdownRenderer = new MarkdownRenderer();
+                // raw HTML in markdown runs as script in the viewer's session: shown as text unless the page editor says otherwise.
+                // A macro saved without the parameter gets the default.
+                MarkdownRenderer markdownRenderer = new MarkdownRenderer(!"false".equalsIgnoreCase(parameters.get(ESCAPE_HTML_PARM)));
                 switch (sourceProperties.getSourceType()) {
                     case GIT:
                         String mainRepository = getParm(parameters, MAIN_REPOSITORY_PARM, MAIN_REPOSITORY_LABEL);

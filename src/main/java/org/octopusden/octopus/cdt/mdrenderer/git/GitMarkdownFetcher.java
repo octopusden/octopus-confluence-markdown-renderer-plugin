@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 public final class GitMarkdownFetcher implements IMarkdownFetcher {
@@ -54,6 +55,11 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     // shortcut: a directory listing stops after this many entries, the file limit in the macro is far below it
     private static final int LIST_PAGE_SIZE = 1000;
     private static final int LIST_PAGES_LIMIT = 5;
+    // the Ref Filter is a regex typed by the page editor: matching it must not hold a request thread for long.
+    // Admins can change the limit with -Dmdrenderer.refFilterTimeoutMs=...
+    static final long REF_FILTER_TIMEOUT_MS = Long.getLong("mdrenderer.refFilterTimeoutMs", 5_000L);
+    // images inlined into one markdown file, counted as they are put into the text: the same limit as for one file
+    static final long IMAGES_BYTES_LIMIT = 10L * 1024 * 1024;
     private final String basicUrl;
     private final String basicAuth;
     private final String path;
@@ -91,6 +97,50 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     static class BrowsePage {
         BrowseChildren children = new BrowseChildren();
     }
+    public static final class RefFilterTimeoutException extends RuntimeException {
+        private static final long serialVersionUID = 2870425937216540318L;
+
+        private RefFilterTimeoutException(long timeoutMs) {
+            super("Ref Filter took longer than " + timeoutMs + " ms, make it simpler.");
+        }
+    }
+
+    /** Text that stops a regex running on it once the deadline has passed: the matcher reads it char by char. */
+    private static final class TimeLimitedText implements CharSequence {
+        private final CharSequence text;
+        private final long deadlineNanos;
+        private final long timeoutMs;
+
+        private TimeLimitedText(CharSequence text, long deadlineNanos, long timeoutMs) {
+            this.text = text;
+            this.deadlineNanos = deadlineNanos;
+            this.timeoutMs = timeoutMs;
+        }
+
+        @Override
+        public int length() {
+            return text.length();
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (System.nanoTime() - deadlineNanos > 0) {
+                throw new RefFilterTimeoutException(timeoutMs);
+            }
+            return text.charAt(index);
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return new TimeLimitedText(text.subSequence(start, end), deadlineNanos, timeoutMs);
+        }
+
+        @Override
+        public String toString() {
+            return text.toString();
+        }
+    }
+
     public static class GitMarkdownFetcherException extends Exception {
         private static final long serialVersionUID = -6023227236242014753L;
         private GitMarkdownFetcherException(String message) {
@@ -113,13 +163,24 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
      * @return ref id -> display name
      */
     public Map<String, String> listRefs(Pattern filter) throws Exception {
-        Map<String, String> refs = new LinkedHashMap<>();
+        return listRefs(filter, REF_FILTER_TIMEOUT_MS);
+    }
+
+    /** @throws RefFilterTimeoutException if matching the filter takes longer than timeoutMs in total */
+    Map<String, String> listRefs(Pattern filter, long timeoutMs) throws Exception {
+        List<Ref> all = new ArrayList<>();
         for (String kind : new String[]{"branches", "tags"}) {
             RefPage page = getJson(basicUrl + "/" + kind + "?orderBy=MODIFICATION&limit=" + REFS_LIMIT, RefPage.class);
-            for (Ref ref : page.values) {
-                if (filter.matcher(ref.id).matches()) {
-                    refs.put(ref.id, ref.displayId);
-                }
+            if (page != null && page.values != null) {
+                all.addAll(page.values);
+            }
+        }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        Map<String, String> refs = new LinkedHashMap<>();
+        for (Ref ref : all) {
+            // an empty id is a ref without one (the DTO default)
+            if (ref != null && ref.id != null && !ref.id.isEmpty() && filter.matcher(new TimeLimitedText(ref.id, deadline, timeoutMs)).matches()) {
+                refs.put(ref.id, ref.displayId == null || ref.displayId.isEmpty() ? ref.id : ref.displayId);
             }
         }
         return refs;
@@ -143,7 +204,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         for (int i = 0; i < LIST_PAGES_LIMIT; i++) {
             BrowsePage page = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8")
                     + "&start=" + start + "&limit=" + LIST_PAGE_SIZE, BrowsePage.class);
-            if (page.children == null || page.children.values == null) {
+            if (page == null || page.children == null || page.children.values == null) {
                 break;
             }
             entries.addAll(page.children.values);
@@ -158,7 +219,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     static List<String> markdownNames(List<BrowseEntry> entries) {
         List<String> names = new ArrayList<>();
         for (BrowseEntry entry : entries) {
-            if ("FILE".equals(entry.type) && entry.path != null && entry.path.name != null) {
+            if (entry != null && "FILE".equals(entry.type) && entry.path != null && entry.path.name != null) {
                 String lower = entry.path.name.toLowerCase(Locale.ROOT);
                 if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
                     names.add(entry.path.name);
@@ -260,11 +321,15 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
 
     /**
      * Replaces the relative path of every image with its base64 data. An image that cannot be loaded keeps its path.
+     * Each image is loaded once however often it is used, and once {@link #IMAGES_BYTES_LIMIT} bytes of images are in
+     * the text the remaining ones keep their path, so the size of the result does not depend on the markdown.
      * @param imageBasicPath directory of the markdown file, relative image paths start there
      */
     static String inlineImages(String fileText, String imageBasicPath, ImageSource images) {
         StringBuilder markdownBuilder = new StringBuilder();
         Matcher matcher = IMAGE_PATTERN.matcher(fileText);
+        Map<String, byte[]> loaded = new HashMap<>(); // image path -> content, null if it cannot be loaded
+        long inlinedBytes = 0;
 
         int cursor = 0;
         while (matcher.find(cursor)) {
@@ -274,12 +339,28 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
             String mimeType = NOT_RELATIVE.matcher(relativePath).find() ? null : IMAGE_TYPES.get(extension(relativePath));
             String replacement = rawPath;
             if (mimeType != null) {
-                try {
-                    String imagePath = imageBasicPath + (relativePath.startsWith("/") ? relativePath : "/" + relativePath);
-                    replacement = "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(images.get(imagePath));
-                } catch (Exception e) {
-                    // keeps the path: the rest of the page is still worth showing
-                    LOG.debug("Image {} not inlined", relativePath, e);
+                String imagePath = imageBasicPath + (relativePath.startsWith("/") ? relativePath : "/" + relativePath);
+                if (!loaded.containsKey(imagePath)) {
+                    byte[] image = null;
+                    if (inlinedBytes < IMAGES_BYTES_LIMIT) {
+                        try {
+                            image = images.get(imagePath);
+                            if (image != null && inlinedBytes + image.length > IMAGES_BYTES_LIMIT) {
+                                // does not fit: nothing more is loaded, and the image is not kept in memory
+                                inlinedBytes = IMAGES_BYTES_LIMIT;
+                                image = null;
+                            }
+                        } catch (Exception e) {
+                            // keeps the path: the rest of the page is still worth showing
+                            LOG.debug("Image {} not inlined", relativePath, e);
+                        }
+                    }
+                    loaded.put(imagePath, image);
+                }
+                byte[] image = loaded.get(imagePath);
+                if (image != null && inlinedBytes + image.length <= IMAGES_BYTES_LIMIT) {
+                    inlinedBytes += image.length;
+                    replacement = "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(image);
                 }
             }
             markdownBuilder.append(replacement);

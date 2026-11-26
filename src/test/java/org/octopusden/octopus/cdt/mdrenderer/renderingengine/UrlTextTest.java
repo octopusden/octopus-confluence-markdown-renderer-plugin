@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -95,5 +96,20 @@ public class UrlTextTest {
         String text = UrlText.fetch("http://127.0.0.1:1/none", null);
 
         assertTrue(text, text.startsWith("Exception["));
+    }
+
+    @Test
+    public void keepsCredentialsOutOfErrorText() {
+        // a 404 or a refused connection quotes the address the way it was given
+        String notFound = UrlText.fetch("http://user:s3cret@127.0.0.1:" + server.getAddress().getPort() + "/missing", null);
+        String refused = UrlText.fetch("http://user:s3cret@127.0.0.1:1/none", null);
+        String malformed = UrlText.fetch("htp://user:s3cret@127.0.0.1/x", null);
+
+        for (String text : new String[]{notFound, refused, malformed}) {
+            assertTrue(text, text.startsWith("Exception["));
+            assertFalse(text, text.contains("s3cret"));
+            assertFalse(text, text.contains("user:"));
+        }
+        assertTrue(notFound, notFound.contains("127.0.0.1"));
     }
 }
