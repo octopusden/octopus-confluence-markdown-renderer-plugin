@@ -1,19 +1,33 @@
 package org.octopusden.octopus.cdt.mdrenderer;
 
 import com.atlassian.confluence.content.render.xhtml.ConversionContext;
+import com.atlassian.confluence.content.render.xhtml.ConversionContextOutputType;
+import com.atlassian.confluence.macro.DefaultImagePlaceholder;
+import com.atlassian.confluence.macro.EditorImagePlaceholder;
+import com.atlassian.confluence.macro.ImagePlaceholder;
 import com.atlassian.confluence.macro.Macro;
+import com.atlassian.confluence.util.HtmlUtil;
+import com.atlassian.core.filters.ServletContextThreadLocal;
 import org.octopusden.octopus.cdt.mdrenderer.git.GitMarkdownFetcher;
+import org.octopusden.octopus.cdt.mdrenderer.git.RefSwitcher;
 import org.octopusden.octopus.cdt.mdrenderer.parmspersistence.MarkdownRendererSettings;
 import org.octopusden.octopus.cdt.mdrenderer.plainurl.PlainUrlMarkdownFetcher;
+import org.octopusden.octopus.cdt.mdrenderer.renderingengine.IMarkdownFetcher;
 import org.octopusden.octopus.cdt.mdrenderer.renderingengine.MarkdownRenderer;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
 import org.octopusden.octopus.cdt.mdrenderer.subversion.SubversionMarkdownFetcher;
 
 import javax.inject.Inject;
+import javax.servlet.http.HttpServletRequest;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
-public class MarkdownRendererMacro implements Macro {
+public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
     private static final String SOURCE_NAME_PARM = "sourceName";
     private static final String SOURCE_NAME_LABEL = "Source Name";
     private static final String SVN_COUNTRY_PARM = "svnCountry";
@@ -25,12 +39,16 @@ public class MarkdownRendererMacro implements Macro {
     private static final String PATH_MD_FILE_PARM = "pathToMarkdownFile";
     private static final String PATH_MD_FILE_LABEL = "Path to Markdown File";
     private static final String BRANCH_PARM = "branch";
+    private static final String REF_SWITCHER_PARM = "refSwitcher";
+    private static final String REF_FILTER_PARM = "refFilter";
+    private static final String HIDE_FILE_HEADERS_PARM = "hideFileHeaders";
     private static final String SVN_BRANCH_PATH_PARM = "svnBranchPath";
     private static final String PLAIN_URL_PARM = "plainUrl";
     private static final String PLAIN_URL_LABEL = "Plain URL";
+    // each file costs at least two requests to the git server on every page view
+    private static final int DIRECTORY_FILES_LIMIT = 50;
 
     private final MarkdownRendererSettings markdownRendererSettings;
-    private Map<String, String> pluginExecParms;
 
     @Inject
     public MarkdownRendererMacro(MarkdownRendererSettings markdownRendererSettings) {
@@ -49,23 +67,52 @@ public class MarkdownRendererMacro implements Macro {
 
     @Override
     public String execute(Map<String, String> parameters, String bodyContent, ConversionContext conversionContext) {
-        pluginExecParms = parameters;
         String markdown;
-        String sourceName = getParmValueOrDisplayErrorMsgIfNull(SOURCE_NAME_PARM, SOURCE_NAME_LABEL);
+        String sourceName = getParm(parameters, SOURCE_NAME_PARM, SOURCE_NAME_LABEL);
         SourceProperties sourceProperties = markdownRendererSettings.getDeserializedSourcesMap().get(sourceName);
-
+        
         if (sourceProperties == null) {
-            markdown = "Source with name[" + sourceName + "] no longer available. Contact Space Admin and/or pick another available source.";
+            markdown = "Source with name[" + HtmlUtil.htmlEncode(sourceName) + "] no longer available. Contact Space Admin and/or pick another available source.";
         } else {
             try {
                 String branch, projectKey, pathMdFile;
                 MarkdownRenderer markdownRenderer = new MarkdownRenderer();
                 switch (sourceProperties.getSourceType()) {
                     case GIT:
-                        String mainRepository = getParmValueOrDisplayErrorMsgIfNull(MAIN_REPOSITORY_PARM, MAIN_REPOSITORY_LABEL);
-                        projectKey = getParmValueOrDisplayErrorMsgIfNull(PROJECT_KEY_PARM, PROJECT_KEY_LABEL);
-                        pathMdFile = getParmValueOrDisplayErrorMsgIfNull(PATH_MD_FILE_PARM, PATH_MD_FILE_LABEL).replace('\\', '/');
+                        String mainRepository = getParm(parameters, MAIN_REPOSITORY_PARM, MAIN_REPOSITORY_LABEL);
+                        projectKey = getParm(parameters, PROJECT_KEY_PARM, PROJECT_KEY_LABEL);
+                        pathMdFile = getParm(parameters, PATH_MD_FILE_PARM, PATH_MD_FILE_LABEL).replace('\\', '/');
                         branch = parameters.getOrDefault(BRANCH_PARM, "master");
+                        String refFilter = parameters.getOrDefault(REF_FILTER_PARM, "").trim();
+                        if (refFilter.isEmpty()) {
+                            refFilter = RefSwitcher.DEFAULT_FILTER;
+                        }
+                        String refSwitcher = "";
+
+                        boolean refSwitcherEnabled = Boolean.parseBoolean(parameters.get(REF_SWITCHER_PARM));
+
+                        if (refSwitcherEnabled && isInteractiveView(conversionContext)) {
+                            Map<String, String> refs = Collections.emptyMap();
+                            String requestedRef = getRequestedRef();
+                            String warning = null;
+                            try {
+                                refs = new GitMarkdownFetcher(sourceProperties, projectKey, mainRepository, pathMdFile, branch)
+                                        .listRefs(Pattern.compile(refFilter));
+                                if (requestedRef != null) {
+                                    // only refs offered in the drop-down may be opened, whatever the URL says
+                                    if (refs.containsKey(requestedRef)) {
+                                        branch = requestedRef;
+                                    } else {
+                                        warning = "Ref [" + requestedRef + "] is not available, showing [" + branch + "] instead.";
+                                    }
+                                }
+                            } catch (PatternSyntaxException pse) {
+                                warning = "Invalid ref filter: " + pse.getDescription();
+                            } catch (Exception e) {
+                                warning = "Could not load branches and tags: " + e.getMessage();
+                            }
+                            refSwitcher = RefSwitcher.render(refs, branch, warning);
+                        }
 
                         GitMarkdownFetcher gitMarkdownDownloader =
                                 new GitMarkdownFetcher(sourceProperties,
@@ -73,40 +120,93 @@ public class MarkdownRendererMacro implements Macro {
                                         mainRepository,
                                         pathMdFile,
                                         branch);
-                        markdown = markdownRenderer.fetchAndRender(gitMarkdownDownloader);
+                        // a directory in the file field renders every markdown file directly in it, one after another
+                        boolean directory = false;
+                        String directoryCheckWarning = "";
+                        try {
+                            directory = gitMarkdownDownloader.isDirectory();
+                        } catch (Exception e) {
+                            // not fatal: the single-file path below reports its own error
+                            directoryCheckWarning = "<div class=\"aui-message aui-message-warning\"><p>Could not check whether the path is a directory: "
+                                    + HtmlUtil.htmlEncode(String.valueOf(e.getMessage())) + "</p></div>";
+                        }
+                        markdown = refSwitcher + directoryCheckWarning + (directory
+                                ? renderDirectory(markdownRenderer, sourceProperties, projectKey, mainRepository, pathMdFile, branch, gitMarkdownDownloader,
+                                        !Boolean.parseBoolean(parameters.get(HIDE_FILE_HEADERS_PARM)))
+                                : markdownRenderer.fetchAndRender(gitMarkdownDownloader));
                         break;
                     case SUBVERSION:
-                        String svnCountry = getParmValueOrDisplayErrorMsgIfNull(SVN_COUNTRY_PARM, SVN_COUNTRY_LABEL);
-                        projectKey = getParmValueOrDisplayErrorMsgIfNull(PROJECT_KEY_PARM, PROJECT_KEY_LABEL);
-                        pathMdFile = getParmValueOrDisplayErrorMsgIfNull(PATH_MD_FILE_PARM, PATH_MD_FILE_LABEL).replace('\\', '/');
-                        branch = parameters.getOrDefault(SVN_BRANCH_PATH_PARM, "branches/int");
+                        String svnCountry = getParm(parameters, SVN_COUNTRY_PARM, SVN_COUNTRY_LABEL);
+                        projectKey = getParm(parameters, PROJECT_KEY_PARM, PROJECT_KEY_LABEL);
+                        pathMdFile = getParm(parameters, PATH_MD_FILE_PARM, PATH_MD_FILE_LABEL).replace('\\', '/');
 
-                        SubversionMarkdownFetcher subversionMarkdownFetcher =
-                                new SubversionMarkdownFetcher(sourceProperties,
-                                        svnCountry,
+                        branch = parameters.getOrDefault(SVN_BRANCH_PATH_PARM, "branches/int");
+                        SubversionMarkdownFetcher subversionMarkdownFetcher = 
+                                new SubversionMarkdownFetcher(sourceProperties, 
+                                        svnCountry, 
                                         projectKey,
                                         branch,
                                         pathMdFile);
                         markdown = markdownRenderer.fetchAndRender(subversionMarkdownFetcher);
                         break;
                     case PLAIN_URL:
-                        String plainUrl = getParmValueOrDisplayErrorMsgIfNull(PLAIN_URL_PARM, PLAIN_URL_LABEL);
-
+                        String plainUrl = getParm(parameters, PLAIN_URL_PARM, PLAIN_URL_LABEL);
+                        
                         PlainUrlMarkdownFetcher plainUrlMarkdownFetcher = new PlainUrlMarkdownFetcher(plainUrl);
                         markdown = markdownRenderer.fetchAndRender(plainUrlMarkdownFetcher);
                         break;
                     default:
-                        markdown = "Unsupported Source Type defined[" + sourceProperties.getSourceType() + "] for used Source URL[" + sourceName + "]";
+                        markdown = "Unsupported Source Type defined[" + sourceProperties.getSourceType() + "] for used Source URL[" + HtmlUtil.htmlEncode(sourceName) + "]";
                 }
             } catch (Exception e) {
-                markdown = "Exception[" + e.getMessage() + "] during " + sourceProperties.getSourceType().getDisplayName() + " source rendering.";
+                markdown = "Exception[" + HtmlUtil.htmlEncode(String.valueOf(e.getMessage())) + "] during " + sourceProperties.getSourceType().getDisplayName() + " source rendering.";
             }
         }
 
         return markdown;
     }
+    
+    // editor only: shows the configured source on the page, no need to open the macro settings
+    @Override
+    public ImagePlaceholder getImagePlaceholder(Map<String, String> parameters, ConversionContext conversionContext) {
+        return new DefaultImagePlaceholder(SourcePlaceholder.url(parameters), null, true);
+    }
 
-    String getParmValueOrDisplayErrorMsgIfNull(String parmKey, String parmName) {
-        return Objects.requireNonNull(pluginExecParms.get(parmKey), "Parameter [" + parmName + "] is not defined.");
+    private static String renderDirectory(MarkdownRenderer markdownRenderer, SourceProperties sourceProperties, String projectKey,
+                                          String mainRepository, String directory, String branch, GitMarkdownFetcher lister,
+                                          boolean fileHeaders) throws Exception {
+        List<String> names = lister.listMarkdownFiles();
+        if (names.isEmpty()) {
+            return "<div class=\"aui-message aui-message-warning\"><p>No markdown files in [" + HtmlUtil.htmlEncode(directory)
+                    + "] on [" + HtmlUtil.htmlEncode(branch) + "].</p></div>";
+        }
+        String prefix = directory.replaceAll("^/+|/+$", "");
+        Map<String, IMarkdownFetcher> fetchers = new LinkedHashMap<>();
+        for (String name : names.subList(0, Math.min(names.size(), DIRECTORY_FILES_LIMIT))) {
+            String filePath = prefix.isEmpty() ? name : prefix + "/" + name;
+            fetchers.put(filePath, new GitMarkdownFetcher(sourceProperties, projectKey, mainRepository, filePath, branch));
+        }
+        String warning = names.size() > fetchers.size()
+                ? "<div class=\"aui-message aui-message-warning\"><p>Showing the first " + fetchers.size() + " of " + names.size() + " markdown files.</p></div>"
+                : "";
+        return markdownRenderer.fetchAndRender(fetchers, fileHeaders) + warning;
+    }
+
+    // page view and macro preview only: exports (PDF, Word, ...) have no use for a drop-down
+    private static boolean isInteractiveView(ConversionContext conversionContext) {
+        String outputType = conversionContext.getOutputType();
+        return ConversionContextOutputType.DISPLAY.value().equals(outputType)
+                || ConversionContextOutputType.PREVIEW.value().equals(outputType);
+    }
+
+    private static String getRequestedRef() {
+        HttpServletRequest request = ServletContextThreadLocal.getRequest();
+        String ref = request == null ? null : request.getParameter(RefSwitcher.REQUEST_PARM);
+        return ref == null || ref.trim().isEmpty() ? null : ref.trim();
+    }
+
+    // the macro instance is shared by all requests, so parameters are passed around, never kept in a field
+    static String getParm(Map<String, String> parameters, String parmKey, String parmName) {
+        return Objects.requireNonNull(parameters.get(parmKey), "Parameter [" + parmName + "] is not defined.");
     }
 }
