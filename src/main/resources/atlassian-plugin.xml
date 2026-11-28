@@ -77,15 +77,15 @@
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>
+            <parameter name="escapeHtml" type="boolean" required="false" default="true">
+                <option key="showNameInPlaceholder" value="false"/>
+                <option key="showValueInPlaceholder" value="false"/>
+            </parameter>
             <parameter name="refSwitcher" type="boolean" required="false" default="false">
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>
             <parameter name="refFilter" type="string" required="false" default="refs/(heads|tags)/.*">
-                <option key="showNameInPlaceholder" value="false"/>
-                <option key="showValueInPlaceholder" value="false"/>
-            </parameter>
-            <parameter name="escapeHtml" type="boolean" required="false" default="true">
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>

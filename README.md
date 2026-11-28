@@ -60,6 +60,7 @@ The parameters take 35% of the width and the preview the other 65%, and the inpu
 
 > **Note:** with "Show raw HTML as text" off, anyone who can change the markdown (for a Git source with the ref switcher: anyone who can push a branch matching Ref Filter)
 > can run script in the session of everyone who opens the page. Turn it off only for sources and refs you fully trust.
+> Whichever way it is set, the target of a link or image that starts with `javascript:`, `vbscript:` or `data:` (except `data:image/...` images, which the plugin inlines itself) is replaced with `#`.
 > A macro saved before this parameter existed has it on, so tags such as `<br>` or `<details>` in its markdown are now shown as text until the parameter is turned off.
 
 ### Git Parameters

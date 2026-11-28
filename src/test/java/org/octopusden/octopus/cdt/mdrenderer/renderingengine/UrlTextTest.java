@@ -99,17 +99,25 @@ public class UrlTextTest {
     }
 
     @Test
-    public void keepsCredentialsOutOfErrorText() {
-        // a 404 or a refused connection quotes the address the way it was given
-        String notFound = UrlText.fetch("http://user:s3cret@127.0.0.1:" + server.getAddress().getPort() + "/missing", null);
-        String refused = UrlText.fetch("http://user:s3cret@127.0.0.1:1/none", null);
-        String malformed = UrlText.fetch("htp://user:s3cret@127.0.0.1/x", null);
+    public void keepsCredentialsOutOfTheTextOfAnError() {
+        // the server answers 404, and the exception quotes the address the way it was given
+        String text = UrlText.fetch("http://user:s3cret@127.0.0.1:" + server.getAddress().getPort() + "/missing", null);
 
-        for (String text : new String[]{notFound, refused, malformed}) {
-            assertTrue(text, text.startsWith("Exception["));
-            assertFalse(text, text.contains("s3cret"));
-            assertFalse(text, text.contains("user:"));
-        }
-        assertTrue(notFound, notFound.contains("127.0.0.1"));
+        assertTrue(text, text.startsWith("Exception["));
+        assertTrue(text, text.contains("http://127.0.0.1:" + server.getAddress().getPort() + "/missing"));
+        assertFalse(text, text.contains("s3cret"));
+        assertFalse(text, text.contains("user:"));
+    }
+
+    @Test
+    public void cutsTheUserInfoOutOfAnyMessage() {
+        assertEquals("java.io.FileNotFoundException: https://host:8443/a?x=1",
+                UrlText.withoutCredentials("java.io.FileNotFoundException: https://user:s3cret@host:8443/a?x=1"));
+        // an unencoded @ in the password
+        assertEquals("Server returned HTTP response code: 401 for URL: http://host/x",
+                UrlText.withoutCredentials("Server returned HTTP response code: 401 for URL: http://us:p@ss@host/x"));
+        // an @ after the host is part of the path, not of the credentials
+        assertEquals("http://host/a@b", UrlText.withoutCredentials("http://host/a@b"));
+        assertEquals("no address here", UrlText.withoutCredentials("no address here"));
     }
 }

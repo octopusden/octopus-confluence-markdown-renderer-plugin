@@ -82,7 +82,7 @@ public class GitMarkdownFetcherTest {
         GitMarkdownFetcher fetcher = fetcher("README.md");
 
         long start = System.nanoTime();
-        GitMarkdownFetcher.RefFilterTimeoutException e = assertThrows(GitMarkdownFetcher.RefFilterTimeoutException.class,
+        GitMarkdownFetcher.RefFilterException e = assertThrows(GitMarkdownFetcher.RefFilterException.class,
                 () -> fetcher.listRefs(Pattern.compile("(.*a){12}"), 200));
 
         assertTrue(e.getMessage(), e.getMessage().contains("200 ms"));
@@ -166,5 +166,21 @@ public class GitMarkdownFetcherTest {
                 "PRJ", "repo", "README.md", "master");
 
         assertEquals("**Unsupported protocol. Use HTTPS.**", plain.fetch());
+    }
+
+    @Test
+    public void reportsAFilterThatOverflowsTheStackOnALongRefName() throws Exception {
+        // (.|x)* recurses once per character
+        String id = "refs/heads/" + repeat('a', 50_000);
+        server.respondWith(request -> request.startsWith(API + "/branches")
+                ? Reply.ok("{\"values\":[{\"id\":\"" + id + "\",\"displayId\":\"x\"}]}")
+                : Reply.ok("{}"));
+        GitMarkdownFetcher fetcher = fetcher("README.md");
+
+        GitMarkdownFetcher.RefFilterException e = assertThrows(GitMarkdownFetcher.RefFilterException.class,
+                () -> fetcher.listRefs(Pattern.compile("(?:.|x)*"), 60_000));
+
+        assertTrue(e.getMessage(), e.getMessage().contains("too complex"));
+        assertFalse("the whole name is not repeated", e.getMessage().length() > 200);
     }
 }

@@ -196,4 +196,23 @@ public class MarkdownRendererMacroTest {
         assertTrue(html.contains("Showing the first 50 of 60 markdown files."));
         assertEquals(50, server.requests().stream().filter(request -> request.startsWith(API + "/raw/docs/")).count());
     }
+
+    @Test
+    public void ignoresTheRequestedRefWhenTheFilterCannotBeApplied() {
+        // the time limit and the stack overflow end in the same exception; the overflow is the one that is quick to provoke
+        StringBuilder longName = new StringBuilder("refs/heads/");
+        for (int i = 0; i < 50_000; i++) {
+            longName.append('a');
+        }
+        bitbucket(request -> request.startsWith(API + "/branches")
+                ? Reply.ok("{\"values\":[{\"id\":\"" + longName + "\",\"displayId\":\"long\"},{\"id\":\"refs/heads/feature\",\"displayId\":\"feature\"}]}")
+                : null, "# Default");
+
+        String html = render(Collections.singletonMap("refFilter", "(?:.|x)*"), "refs/heads/feature");
+
+        assertTrue(html, html.contains("Could not load branches and tags: Ref Filter is too complex"));
+        assertTrue(html.contains("Default</h1>"));
+        assertTrue(askedFor("master"));
+        assertFalse(askedFor("refs%2Fheads%2Ffeature"));
+    }
 }

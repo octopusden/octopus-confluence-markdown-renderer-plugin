@@ -66,7 +66,7 @@ public final class UrlText {
     }
 
     // the message of an exception often quotes the address as given, with the user:password within it, and every viewer reads it
-    private static String withoutCredentials(String text) {
+    static String withoutCredentials(String text) {
         return text.replaceAll("(?<=//)[^/\\s]*@", "");
     }
 

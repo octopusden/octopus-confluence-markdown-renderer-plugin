@@ -5,6 +5,7 @@ import org.junit.Test;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
@@ -120,5 +121,66 @@ public class MarkdownRendererTest {
 
         assertTrue(html.contains("showing 1 of 31 files"));
         assertTrue("started " + started.get() + " of 31", started.get() <= 8);
+    }
+
+    @Test
+    public void neutralisesLinksThatRunScript() {
+        // flexmark alone drops only a lowercase "javascript:" written out in full
+        String markdown = "[a](JaVaScRiPt:alert(1)) [b](javascript&#58;alert(2)) [c](&#x6A;avascript:alert(3)) [d](vbscript:x) "
+                + "[e](data:text/html;base64,AAAA) ![f](data:text/html;base64,AAAA) <JAVASCRIPT:alert(4)> [g]\n\n[g]: JaVaScRiPt:alert(5)";
+
+        for (boolean escape : new boolean[]{true, false}) {
+            String html = new MarkdownRenderer(escape).fetchAndRender(() -> markdown);
+
+            // the text of a link may still say javascript:, what matters is where the link goes
+            String lower = html.toLowerCase();
+            for (String attribute : new String[]{"href", "src"}) {
+                assertFalse(html, lower.contains(attribute + "=\"javascript"));
+                assertFalse(html, lower.contains(attribute + "=\"vbscript"));
+                assertFalse(html, lower.contains(attribute + "=\"data:"));
+            }
+            assertTrue(html, html.contains("<a href=\"#\">JAVASCRIPT:alert(4)</a>"));
+            assertTrue(html, html.contains("<a href=\"#\">a</a>"));
+            assertTrue(html, html.contains("<a href=\"#\">b</a>"));
+            assertTrue(html, html.contains("<a href=\"#\">c</a>"));
+            assertTrue(html, html.contains("<a href=\"#\">g</a>"));
+        }
+    }
+
+    @Test
+    public void keepsOrdinaryLinksAndInlinedImages() {
+        String html = new MarkdownRenderer().fetchAndRender(
+                () -> "[a](https://example.com/x?y=1) [b](docs/a.md) [c](#top) [d](mailto:me@example.com) ![i](data:image/png;base64,AAAA)");
+
+        assertTrue(html, html.contains("href=\"https://example.com/x?y=1\""));
+        assertTrue(html.contains("href=\"docs/a.md\""));
+        assertTrue(html.contains("href=\"#top\""));
+        assertTrue(html.contains("href=\"mailto:me@example.com\""));
+        assertTrue(html.contains("src=\"data:image/png;base64,AAAA\""));
+    }
+
+    @Test
+    public void saysSoWhenInterruptedInsteadOfBlamingTheSizeLimit() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Map<String, IMarkdownFetcher> files = new LinkedHashMap<>();
+        files.put("slow.md", () -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "# Slow";
+        });
+        Thread.currentThread().interrupt();
+        String html;
+        try {
+            html = new MarkdownRenderer().fetchAndRender(files, true);
+        } finally {
+            assertTrue("the interrupt is passed on", Thread.interrupted());
+            release.countDown();
+        }
+
+        assertTrue(html, html.contains("Interrupted: showing 0 of 1 files."));
+        assertFalse(html.contains("Size limit"));
     }
 }

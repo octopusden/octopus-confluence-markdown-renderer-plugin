@@ -3,14 +3,21 @@ package org.octopusden.octopus.cdt.mdrenderer.renderingengine;
 import com.atlassian.confluence.util.HtmlUtil;
 import com.vladsch.flexmark.ext.tables.TablesExtension;
 import com.vladsch.flexmark.ext.toc.TocExtension;
+import com.vladsch.flexmark.html.AttributeProvider;
 import com.vladsch.flexmark.html.HtmlRenderer;
+import com.vladsch.flexmark.html.IndependentAttributeProviderFactory;
+import com.vladsch.flexmark.html.renderer.AttributablePart;
+import com.vladsch.flexmark.html.renderer.LinkResolverContext;
 import com.vladsch.flexmark.parser.Parser;
+import com.vladsch.flexmark.util.ast.Node;
 import com.vladsch.flexmark.util.data.MutableDataSet;
+import com.vladsch.flexmark.util.html.MutableAttributes;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -29,6 +36,34 @@ public class MarkdownRenderer {
     private static final int FETCH_THREADS = 4;
     // shortcut: counted on the fetched markdown (inlined images included), not on the final html
     static final int MULTI_FILE_CHARS_LIMIT = 3_000_000;
+
+    private static final String[] LINK_ATTRIBUTES = {"href", "src"};
+
+    /**
+     * Links that run script or show a page of the link's author when followed. Flexmark itself only drops a lowercase
+     * "javascript:" written out in full, so JaVaScRiPt: and &amp;#58; get through: this runs on the final attribute value
+     * whatever the markdown said, also with the raw HTML shown as text.
+     */
+    private static final class SafeLinks implements AttributeProvider {
+        @Override
+        public void setAttributes(Node node, AttributablePart part, MutableAttributes attributes) {
+            for (String name : LINK_ATTRIBUTES) {
+                if (attributes.contains(name) && !isSafe(name, attributes.getValue(name))) {
+                    attributes.replaceValue(name, "#");
+                }
+            }
+        }
+
+        // browsers ignore whitespace and control characters inside the scheme
+        private static boolean isSafe(String attribute, String value) {
+            String url = value.replaceAll("[\\x00-\\x20]", "").toLowerCase(Locale.ROOT);
+            if (url.startsWith("javascript:") || url.startsWith("vbscript:")) {
+                return false;
+            }
+            // the images of a markdown file are inlined as data:image/..., any other data: page is the author's own
+            return !url.startsWith("data:") || ("src".equals(attribute) && url.startsWith("data:image/"));
+        }
+    }
 
     private final boolean escapeHtml;
 
@@ -68,6 +103,7 @@ public class MarkdownRenderer {
             StringBuilder html = new StringBuilder();
             long total = 0;
             int shown = 0;
+            boolean interrupted = false;
             for (int i = 0; i < paths.size(); i++) {
                 while (submitted < paths.size() && submitted < i + FETCH_THREADS) {
                     pending.add(pool.submit(sources.get(submitted++)::fetch));
@@ -79,6 +115,7 @@ public class MarkdownRenderer {
                     markdown = "Exception[" + HtmlUtil.htmlEncode(String.valueOf(e.getCause())) + "] during fetching.";
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                    interrupted = true;
                     break;
                 }
                 total += markdown.length();
@@ -94,7 +131,8 @@ public class MarkdownRenderer {
                 shown++;
             }
             if (shown < paths.size()) {
-                html.append("<div class=\"aui-message aui-message-warning\"><p>Size limit reached: showing ").append(shown)
+                html.append("<div class=\"aui-message aui-message-warning\"><p>")
+                        .append(interrupted ? "Interrupted" : "Size limit reached").append(": showing ").append(shown)
                         .append(" of ").append(paths.size()).append(" files.</p></div>");
             }
             return html.append(TABLE_FIX_JS).toString();
@@ -119,7 +157,12 @@ public class MarkdownRenderer {
                             TocExtension.create(),
                             CodeBlockExtension.create()));
             Parser parser = Parser.builder(options).build();
-            HtmlRenderer.Builder builder = HtmlRenderer.builder(options);
+            HtmlRenderer.Builder builder = HtmlRenderer.builder(options).attributeProviderFactory(new IndependentAttributeProviderFactory() {
+                @Override
+                public AttributeProvider apply(LinkResolverContext context) {
+                    return new SafeLinks();
+                }
+            });
             HtmlRenderer renderer = builder.build();
             return renderer.render(parser.parse(markdown));
         } catch (Exception e) {

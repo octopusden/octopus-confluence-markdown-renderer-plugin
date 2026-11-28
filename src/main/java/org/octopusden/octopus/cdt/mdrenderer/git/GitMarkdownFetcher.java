@@ -97,11 +97,12 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     static class BrowsePage {
         BrowseChildren children = new BrowseChildren();
     }
-    public static final class RefFilterTimeoutException extends RuntimeException {
+    /** The Ref Filter cannot be applied: it takes too long or is too deep for the ref name. */
+    public static final class RefFilterException extends RuntimeException {
         private static final long serialVersionUID = 2870425937216540318L;
 
-        private RefFilterTimeoutException(long timeoutMs) {
-            super("Ref Filter took longer than " + timeoutMs + " ms, make it simpler.");
+        private RefFilterException(String message) {
+            super(message);
         }
     }
 
@@ -125,7 +126,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         @Override
         public char charAt(int index) {
             if (System.nanoTime() - deadlineNanos > 0) {
-                throw new RefFilterTimeoutException(timeoutMs);
+                throw new RefFilterException("Ref Filter took longer than " + timeoutMs + " ms, make it simpler.");
             }
             return text.charAt(index);
         }
@@ -166,7 +167,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         return listRefs(filter, REF_FILTER_TIMEOUT_MS);
     }
 
-    /** @throws RefFilterTimeoutException if matching the filter takes longer than timeoutMs in total */
+    /** @throws RefFilterException if matching the filter takes longer than timeoutMs in total, or overflows the stack */
     Map<String, String> listRefs(Pattern filter, long timeoutMs) throws Exception {
         List<Ref> all = new ArrayList<>();
         for (String kind : new String[]{"branches", "tags"}) {
@@ -179,11 +180,20 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         Map<String, String> refs = new LinkedHashMap<>();
         for (Ref ref : all) {
             // an empty id is a ref without one (the DTO default)
-            if (ref != null && ref.id != null && !ref.id.isEmpty() && filter.matcher(new TimeLimitedText(ref.id, deadline, timeoutMs)).matches()) {
+            if (ref != null && ref.id != null && !ref.id.isEmpty() && matches(filter, ref.id, deadline, timeoutMs)) {
                 refs.put(ref.id, ref.displayId == null || ref.displayId.isEmpty() ? ref.id : ref.displayId);
             }
         }
         return refs;
+    }
+
+    private static boolean matches(Pattern filter, String id, long deadline, long timeoutMs) {
+        try {
+            return filter.matcher(new TimeLimitedText(id, deadline, timeoutMs)).matches();
+        } catch (StackOverflowError e) {
+            // a pattern such as (a|b)* recurses once per character of a long ref name
+            throw new RefFilterException("Ref Filter is too complex for the ref name [" + id.substring(0, Math.min(id.length(), 40)) + "...], make it simpler.");
+        }
     }
 
     /**
