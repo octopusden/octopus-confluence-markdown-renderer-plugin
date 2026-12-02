@@ -1,6 +1,7 @@
 package org.octopusden.octopus.cdt.mdrenderer.renderingengine;
 
 import org.junit.Test;
+import org.octopusden.octopus.cdt.mdrenderer.SmallStack;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -144,6 +145,8 @@ public class MarkdownRendererTest {
             assertTrue(html, html.contains("<a href=\"#\">b</a>"));
             assertTrue(html, html.contains("<a href=\"#\">c</a>"));
             assertTrue(html, html.contains("<a href=\"#\">g</a>"));
+            assertFalse("an image goes nowhere instead of loading the page again", html.contains("src=\"#\""));
+            assertTrue(html, html.contains("<img alt=\"f\" />"));
         }
     }
 
@@ -182,5 +185,32 @@ public class MarkdownRendererTest {
 
         assertTrue(html, html.contains("Interrupted: showing 0 of 1 files."));
         assertFalse(html.contains("Size limit"));
+    }
+
+    @Test
+    public void saysSoWhenTheMarkdownIsNestedTooDeeply() throws Exception {
+        StringBuilder markdown = new StringBuilder();
+        for (int i = 0; i < 10_000; i++) {
+            markdown.append('>');
+        }
+        markdown.append(" x");
+
+        String html = SmallStack.call(() -> new MarkdownRenderer().fetchAndRender(() -> markdown.toString()));
+
+        assertTrue(html, html.startsWith("The markdown is nested too deeply to be rendered."));
+    }
+
+    @Test
+    public void doesNotReadTheWholeValueOfALink() {
+        // an inlined image is megabytes of base64: only the start decides
+        StringBuilder image = new StringBuilder("![i](data:image/png;base64,");
+        for (int i = 0; i < 5_000_000; i++) {
+            image.append('A');
+        }
+        image.append(')');
+
+        String html = new MarkdownRenderer().fetchAndRender(() -> image.toString());
+
+        assertTrue(html.contains("src=\"data:image/png;base64,AAAA"));
     }
 }

@@ -3,6 +3,7 @@ package org.octopusden.octopus.cdt.mdrenderer.git;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.octopusden.octopus.cdt.mdrenderer.SmallStack;
 import org.octopusden.octopus.cdt.mdrenderer.TestHttpsServer;
 import org.octopusden.octopus.cdt.mdrenderer.TestHttpsServer.Reply;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
@@ -169,18 +170,16 @@ public class GitMarkdownFetcherTest {
     }
 
     @Test
-    public void reportsAFilterThatOverflowsTheStackOnALongRefName() throws Exception {
-        // (.|x)* recurses once per character
-        String id = "refs/heads/" + repeat('a', 50_000);
+    public void leavesOutARefThatOverflowsTheFilterAndListsTheRest() throws Exception {
+        // (.|x)* recurses once per character: on a name this long it overflows the stack
+        String longId = "refs/heads/" + repeat('a', 50_000);
         server.respondWith(request -> request.startsWith(API + "/branches")
-                ? Reply.ok("{\"values\":[{\"id\":\"" + id + "\",\"displayId\":\"x\"}]}")
+                ? Reply.ok("{\"values\":[{\"id\":\"" + longId + "\",\"displayId\":\"long\"},{\"id\":\"refs/heads/short\",\"displayId\":\"short\"}]}")
                 : Reply.ok("{}"));
         GitMarkdownFetcher fetcher = fetcher("README.md");
 
-        GitMarkdownFetcher.RefFilterException e = assertThrows(GitMarkdownFetcher.RefFilterException.class,
-                () -> fetcher.listRefs(Pattern.compile("(?:.|x)*"), 60_000));
+        Map<String, String> refs = SmallStack.call(() -> fetcher.listRefs(Pattern.compile("(?:.|x)*"), 60_000));
 
-        assertTrue(e.getMessage(), e.getMessage().contains("too complex"));
-        assertFalse("the whole name is not repeated", e.getMessage().length() > 200);
+        assertEquals("{refs/heads/short=short}", refs.toString());
     }
 }

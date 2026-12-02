@@ -17,7 +17,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
-import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -38,25 +37,38 @@ public class MarkdownRenderer {
     static final int MULTI_FILE_CHARS_LIMIT = 3_000_000;
 
     private static final String[] LINK_ATTRIBUTES = {"href", "src"};
+    // the longest scheme looked for ("javascript:", "data:image/"): the rest of a value, an inlined image can be megabytes, is not read
+    private static final int SCHEME_CHARS = 11;
 
     /**
      * Links that run script or show a page of the link's author when followed. Flexmark itself only drops a lowercase
      * "javascript:" written out in full, so JaVaScRiPt: and &amp;#58; get through: this runs on the final attribute value
-     * whatever the markdown said, also with the raw HTML shown as text.
+     * whatever the markdown said, also with the raw HTML shown as text. A link then goes nowhere (#), an image is left out
+     * (a src of # would load the page itself once more). Raw HTML that is not escaped is not looked at.
      */
     private static final class SafeLinks implements AttributeProvider {
         @Override
         public void setAttributes(Node node, AttributablePart part, MutableAttributes attributes) {
             for (String name : LINK_ATTRIBUTES) {
                 if (attributes.contains(name) && !isSafe(name, attributes.getValue(name))) {
-                    attributes.replaceValue(name, "#");
+                    if ("src".equals(name)) {
+                        attributes.remove(name);
+                    } else {
+                        attributes.replaceValue(name, "#");
+                    }
                 }
             }
         }
 
         // browsers ignore whitespace and control characters inside the scheme
         private static boolean isSafe(String attribute, String value) {
-            String url = value.replaceAll("[\\x00-\\x20]", "").toLowerCase(Locale.ROOT);
+            StringBuilder start = new StringBuilder(SCHEME_CHARS);
+            for (int i = 0; i < value.length() && start.length() < SCHEME_CHARS; i++) {
+                if (value.charAt(i) > ' ') {
+                    start.append(Character.toLowerCase(value.charAt(i)));
+                }
+            }
+            String url = start.toString();
             if (url.startsWith("javascript:") || url.startsWith("vbscript:")) {
                 return false;
             }
@@ -165,6 +177,9 @@ public class MarkdownRenderer {
             });
             HtmlRenderer renderer = builder.build();
             return renderer.render(parser.parse(markdown));
+        } catch (StackOverflowError e) {
+            // deeply nested markdown (">>>>..." thousands of times) recurses once per level
+            return "The markdown is nested too deeply to be rendered.";
         } catch (Exception e) {
             return "Exception[" + HtmlUtil.htmlEncode(String.valueOf(e.getMessage())) + "] during markdown rendering.";
         }

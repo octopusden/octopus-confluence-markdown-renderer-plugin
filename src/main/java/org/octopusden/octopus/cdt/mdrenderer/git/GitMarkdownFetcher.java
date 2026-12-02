@@ -97,7 +97,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     static class BrowsePage {
         BrowseChildren children = new BrowseChildren();
     }
-    /** The Ref Filter cannot be applied: it takes too long or is too deep for the ref name. */
+    /** The Ref Filter takes too long. */
     public static final class RefFilterException extends RuntimeException {
         private static final long serialVersionUID = 2870425937216540318L;
 
@@ -167,7 +167,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         return listRefs(filter, REF_FILTER_TIMEOUT_MS);
     }
 
-    /** @throws RefFilterException if matching the filter takes longer than timeoutMs in total, or overflows the stack */
+    /** @throws RefFilterException if matching the filter takes longer than timeoutMs in total */
     Map<String, String> listRefs(Pattern filter, long timeoutMs) throws Exception {
         List<Ref> all = new ArrayList<>();
         for (String kind : new String[]{"branches", "tags"}) {
@@ -191,8 +191,10 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         try {
             return filter.matcher(new TimeLimitedText(id, deadline, timeoutMs)).matches();
         } catch (StackOverflowError e) {
-            // a pattern such as (a|b)* recurses once per character of a long ref name
-            throw new RefFilterException("Ref Filter is too complex for the ref name [" + id.substring(0, Math.min(id.length(), 40)) + "...], make it simpler.");
+            // a pattern such as (a|b)* recurses once per character of a long ref name. That ref is left out, so that
+            // one ref pushed by someone else cannot take the drop-down away from everybody
+            LOG.warn("Ref Filter {} overflows the stack on a ref name of {} characters, the ref is not listed", filter.pattern(), id.length());
+            return false;
         }
     }
 

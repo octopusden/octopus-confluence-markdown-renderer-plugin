@@ -60,7 +60,8 @@ The parameters take 35% of the width and the preview the other 65%, and the inpu
 
 > **Note:** with "Show raw HTML as text" off, anyone who can change the markdown (for a Git source with the ref switcher: anyone who can push a branch matching Ref Filter)
 > can run script in the session of everyone who opens the page. Turn it off only for sources and refs you fully trust.
-> Whichever way it is set, the target of a link or image that starts with `javascript:`, `vbscript:` or `data:` (except `data:image/...` images, which the plugin inlines itself) is replaced with `#`.
+> Whichever way it is set, a link or image written in markdown whose target starts with `javascript:`, `vbscript:` or `data:` (except `data:image/...` images, which the plugin inlines itself)
+> is neutralised: the link goes to `#`, the image is left out. HTML written by hand in the markdown is not checked: with the setting off it is rendered as is, `<a href="javascript:...">` included.
 > A macro saved before this parameter existed has it on, so tags such as `<br>` or `<details>` in its markdown are now shown as text until the parameter is turned off.
 
 ### Git Parameters
@@ -103,6 +104,7 @@ Picking a ref reloads the page with `?mdref=<ref id>` in the URL, so the link ca
 
 Ref Filter is a regular expression, matched against the refs with a time limit of 5 seconds in total (the drop-down then shows "Could not load branches and tags" and `mdref` is ignored).
 Administrators can change the limit with the JVM option `-Dmdrenderer.refFilterTimeoutMs=<milliseconds>`.
+A ref whose name is so long that the pattern overflows the stack on it is left out of the list (a warning goes to the Confluence log), the other refs are listed as usual.
 
 > **Note:** anyone who can push to a ref matching the filter can make a page show their content through a `mdref` link, so keep the filter to refs you trust (e.g. release branches and tags).
 > With "Show raw HTML as text" off (see [All sources](#all-sources)) this also lets them run script in the viewer's session.

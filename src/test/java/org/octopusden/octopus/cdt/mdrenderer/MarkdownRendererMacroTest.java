@@ -198,21 +198,21 @@ public class MarkdownRendererMacroTest {
     }
 
     @Test
-    public void ignoresTheRequestedRefWhenTheFilterCannotBeApplied() {
-        // the time limit and the stack overflow end in the same exception; the overflow is the one that is quick to provoke
+    public void oneRefThatOverflowsTheFilterDoesNotTakeTheSwitcherAway() throws Exception {
         StringBuilder longName = new StringBuilder("refs/heads/");
         for (int i = 0; i < 50_000; i++) {
             longName.append('a');
         }
         bitbucket(request -> request.startsWith(API + "/branches")
                 ? Reply.ok("{\"values\":[{\"id\":\"" + longName + "\",\"displayId\":\"long\"},{\"id\":\"refs/heads/feature\",\"displayId\":\"feature\"}]}")
-                : null, "# Default");
+                : null, "# Picked");
 
-        String html = render(Collections.singletonMap("refFilter", "(?:.|x)*"), "refs/heads/feature");
+        String html = SmallStack.call(() -> render(Collections.singletonMap("refFilter", "(?:.|x)*"), "refs/heads/feature"));
 
-        assertTrue(html, html.contains("Could not load branches and tags: Ref Filter is too complex"));
-        assertTrue(html.contains("Default</h1>"));
-        assertTrue(askedFor("master"));
-        assertFalse(askedFor("refs%2Fheads%2Ffeature"));
+        assertFalse(html, html.contains("Could not load"));
+        assertTrue(html.contains(">feature</option>"));
+        assertFalse("the long ref is not offered", html.contains(">long</option>"));
+        assertTrue(html.contains("Picked</h1>"));
+        assertTrue(askedFor("refs%2Fheads%2Ffeature"));
     }
 }
