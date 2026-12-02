@@ -84,8 +84,13 @@ public class MarkdownRenderer {
             + "| a | b |\n|---|---|\n| 1 | 2 |\n\n- item\n\n> quote\n\n```java\ncode\n```\n\n<b>x</b>\n";
 
     static {
-        new MarkdownRenderer(true).toHtml(WARM_UP);
-        new MarkdownRenderer(false).toHtml(WARM_UP);
+        try {
+            new MarkdownRenderer(true).toHtml(WARM_UP);
+            new MarkdownRenderer(false).toHtml(WARM_UP);
+        } catch (LinkageError | VirtualMachineError ignored) {
+            // best effort: an error that escaped here would make this class unusable for good, every macro would fail
+            // until the plugin is reloaded, while the render that needs the failed class fails on its own anyway
+        }
     }
 
     private final boolean escapeHtml;

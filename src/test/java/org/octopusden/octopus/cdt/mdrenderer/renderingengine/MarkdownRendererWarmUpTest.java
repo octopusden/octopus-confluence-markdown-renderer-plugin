@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -24,14 +25,20 @@ import static org.junit.Assert.assertTrue;
 public class MarkdownRendererWarmUpTest {
     private static final class RecordingLoader extends URLClassLoader {
         private final Set<String> requested = Collections.synchronizedSet(new HashSet<String>());
+        private final String hidden;
 
-        private RecordingLoader(URL[] urls) {
+        /** @param hidden name of a class this loader pretends not to have, null for none */
+        private RecordingLoader(URL[] urls, String hidden) {
             super(urls, null);
+            this.hidden = hidden;
         }
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             requested.add(name);
+            if (name.equals(hidden)) {
+                throw new ClassNotFoundException(name);
+            }
             return super.loadClass(name, resolve);
         }
     }
@@ -48,7 +55,7 @@ public class MarkdownRendererWarmUpTest {
     @Test
     public void loadingTheRendererLoadsTheFlexmarkClassesBeforeAnyMarkdownIsRendered() throws Exception {
         URL[] urls = classpath();
-        try (RecordingLoader loader = AccessController.doPrivileged((PrivilegedAction<RecordingLoader>) () -> new RecordingLoader(urls))) {
+        try (RecordingLoader loader = AccessController.doPrivileged((PrivilegedAction<RecordingLoader>) () -> new RecordingLoader(urls, null))) {
             loader.loadClass(MarkdownRenderer.class.getName()).getConstructor().newInstance();
 
             // the entity table is the class that failed in practice, the others stand for the parts of a document
@@ -59,6 +66,19 @@ public class MarkdownRendererWarmUpTest {
             }
             assertTrue("the code block renderer of the plugin", loader.requested.contains(
                     "org.octopusden.octopus.cdt.mdrenderer.renderingengine.CodeBlockExtension$ConfluenceCodeBlockNodeRenderer"));
+        }
+    }
+
+    @Test
+    public void aWarmUpThatFailsDoesNotMakeTheRendererUnusable() throws Exception {
+        URL[] urls = classpath();
+        // the entity table cannot be loaded: the warm-up fails with NoClassDefFoundError, and that must stay inside it
+        try (RecordingLoader loader = AccessController.doPrivileged((PrivilegedAction<RecordingLoader>) () ->
+                new RecordingLoader(urls, "com.vladsch.flexmark.util.sequence.Html5Entities"))) {
+            Object renderer = loader.loadClass(MarkdownRenderer.class.getName()).getConstructor().newInstance();
+
+            assertNotNull(renderer);
+            assertTrue("the warm-up did reach the missing class", loader.requested.contains("com.vladsch.flexmark.util.sequence.Html5Entities"));
         }
     }
 }
