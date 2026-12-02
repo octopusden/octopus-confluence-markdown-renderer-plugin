@@ -1,28 +1,30 @@
 ## Description
+
 The plugin Implements a confluence macro to render remote markdown file from various pre-defined sources (e.g. Git, Subversion, ...) on Confluence Wiki pages. 
 Rendering is performed using [flexmark-java](https://github.com/vsch/flexmark-java) library.
 
 > **Note:** Confluence search does not work on such pages as their content is actually not present in Confluence database but rendered in real-time upon page opening.
 
 ## Administrator Configuration
+
 ### Source List Configuration
+
 The Space Admin (or user with such privileges) must be responsible for defining and maintaining the list of sources the plugin shall propose to the users.
 This list can be reached and amended through the following steps:
 
-1. As Space Admin, go to "Space Tools" --> "Apps"
+1. As Space Admin, go to "Space Tools" --&gt; "Apps"
 2. In the screen select "Markdown Renderer" tab
 3. There you should see the following screen:
-   
+
    ![initialAdminScreen](src/main/resources/images/initialAdminScreen.png)<br/>
-   Checking "Allow Plain URL" enables usage of Plain URL source for users, refer to section [Plain URL Parameters](#1) for more information.<br/>
-   "Sources List" presents the table of sources that plugin shall propose to users. From there you can view, add and delete sources.
-   <br/> Each source has the following parameters:
-   
-   * Name -> name of the source, must be unique.
-   * Type -> source type either Git, SVN or Plain URL (last one is technical and cannot be directly added by Admin).
-   * URL -> base address of the files repository (e.g. https://github.com).
-   * User -> username of the user used to connect to files repository. It is advised to use a pre-defined technical user and not a personal one.
-   * Password -> password of the user used to connect to files repository. It is never shown again: when editing a source, leave the field empty to keep the saved password. Changing the URL requires entering the password again.
+    Checking "Allow Plain URL" enables usage of Plain URL source for users, refer to section [Plain URL Parameters](#1) for more information.<br/>
+    "Sources List" presents the table of sources that plugin shall propose to users. From there you can view, add and delete sources.
+    <br/> Each source has the following parameters:
+   - Name -&gt; name of the source, must be unique.
+   - Type -&gt; source type either Git, SVN or Plain URL (last one is technical and cannot be directly added by Admin).
+   - URL -&gt; base address of the files repository (e.g. [https://github.com](https://github.com)).
+   - User -&gt; username of the user used to connect to files repository. It is advised to use a pre-defined technical user and not a personal one.
+   - Password -&gt; password of the user used to connect to files repository. It is never shown again: when editing a source, leave the field empty to keep the saved password. Changing the URL requires entering the password again.
 
 > **Note:** the list of sources is shared by the whole Confluence instance, not kept per space: every Space Admin sees, edits and deletes the same sources, and every macro on every page uses them.
 > Passwords are never shown on the screen, but anyone who can change a source can point it to another server (this needs the password to be entered again), so give this privilege only to people you trust.
@@ -54,9 +56,11 @@ The parameters take 35% of the width and the preview the other 65%, and the inpu
 
 ### All sources
 
-| Name                  | Required | Default Value | Description                                                  |
-| --------------------- | -------- | ------------- | ------------------------------------------------------------ |
+
+| Name                  | Required | Default Value | Description                                                                   |
+| --------------------- | -------- | ------------- | ----------------------------------------------------------------------------- |
 | Show raw HTML as text | N        | on            | On: HTML tags in the markdown are shown as text. Off: they are rendered as is |
+
 
 > **Note:** with "Show raw HTML as text" off, anyone who can change the markdown (for a Git source with the ref switcher: anyone who can push a branch matching Ref Filter)
 > can run script in the session of everyone who opens the page. Turn it off only for sources and refs you fully trust.
@@ -65,12 +69,15 @@ The parameters take 35% of the width and the preview the other 65%, and the inpu
 > A macro saved before this parameter existed has it on, so tags such as `<br>` or `<details>` in its markdown are now shown as text until the parameter is turned off.
 
 ### Git Parameters
-| Name                  | Required | Default Value | Description                                                  |
-| --------------------- | -------- | ------------- | ------------------------------------------------------------ |
-| Project Key           | Y        | N/A           | Key of the project (e.g. CDT-PRODUCTS-COMMONINTERFACES, CDT-CLIENTS-OWI_AUTRFBNK) |
-| Main Repository       | Y        | N/A           | Repository within project/client folder where markdown file is located (e.g. dialects) |
+
+
+| Name                  | Required | Default Value | Description                                                                                                                        |
+| --------------------- | -------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Project Key           | Y        | N/A           | Key of the project (e.g. CDT-PRODUCTS-COMMONINTERFACES, CDT-CLIENTS-OWI\_AUTRFBNK)                                                 |
+| Main Repository       | Y        | N/A           | Repository within project/client folder where markdown file is located (e.g. dialects)                                             |
 | Path to Markdown File | Y        | N/A           | Path from Main Repository to markdown file (e.g. boricah2h/README.md) or to a directory, see [below](#directory-of-markdown-files) |
-| Branch                | N        | master        | Branch name or other reference (commit hash, tag)            |
+| Branch                | N        | master        | Branch name or other reference (commit hash, tag)                                                                                  |
+
 
 #### Directory of markdown files
 
@@ -78,29 +85,31 @@ If "Path to Markdown File" points to a directory, every markdown file (`.md`, `.
 as if each had its own macro, each under a header with its path. `README` comes first, the rest by name. Use `/` for the repository root.
 The ref switcher and Branch work as for a single file: the files are listed on the selected ref.
 
-* "Hide file names when path is a directory" (off by default): by default each file is shown under a header with its path and a line below it. On: the files follow each other with a gap and no headers. The checkbox is disabled while the path looks like a markdown file (`.md`, `.markdown`) and has no effect for a single file.
-* Subdirectories are not searched.
-* If the type of the path cannot be checked (e.g. no access), a warning with the reason is shown above the result and the path is rendered as a single file.
-* At most 50 files are shown (a warning tells how many were skipped), and rendering stops once the fetched markdown exceeds about 3 MB.
-* Every file costs at least two requests to the git server on each page view, so prefer small directories.
-* Headings keep their own ids, so files with the same heading text produce duplicate anchors on the page.
+- "Hide file names when path is a directory" (off by default): by default each file is shown under a header with its path and a line below it. On: the files follow each other with a gap and no headers. The checkbox is disabled while the path looks like a markdown file (`.md`, `.markdown`) and has no effect for a single file.
+- Subdirectories are not searched.
+- If the type of the path cannot be checked (e.g. no access), a warning with the reason is shown above the result and the path is rendered as a single file.
+- At most 50 files are shown (a warning tells how many were skipped), and rendering stops once the fetched markdown exceeds about 3 MB.
+- Every file costs at least two requests to the git server on each page view, so prefer small directories.
+- Headings keep their own ids, so files with the same heading text produce duplicate anchors on the page.
 
 #### Ref switcher
 
 The "Branch / tag switcher" section of the macro screen holds these parameters:
 
-| Name                  | Required | Default Value | Description                                                  |
-| --------------------- | -------- | ------------- | ------------------------------------------------------------ |
-| Show branch / tag switcher on page | N | false | Turns the drop-down on/off. Off keeps Ref Filter, so turning it back on restores it |
-| Ref Filter            | N        | `refs/(heads\|tags)/.*` | Regex matched against the full ref id: `refs/heads/.*` only branches, `refs/tags/.*` only tags, several patterns joined by `\|` (e.g. `refs/heads/release/.*\|refs/tags/v.*`). Empty means the default |
+
+| Name                               | Required | Default Value          | Description                                                                                                                                                                                          |
+| ---------------------------------- | -------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Show branch / tag switcher on page | N        | false                  | Turns the drop-down on/off. Off keeps Ref Filter, so turning it back on restores it                                                                                                                  |
+| Ref Filter                         | N        | `refs/(heads|tags)/.*` | Regex matched against the full ref id: `refs/heads/.*` only branches, `refs/tags/.*` only tags, several patterns joined by `|` (e.g. `refs/heads/release/.*|refs/tags/v.*`). Empty means the default |
+
 
 When the switcher is on, a "Branch / tag" drop-down is shown above the rendered markdown. It lists the branches and then the tags
 of the repository whose full id (`refs/heads/...`, `refs/tags/...`) matches the filter, 100 most recently modified of each kind.
 Picking a ref reloads the page with `?mdref=<ref id>` in the URL, so the link can be shared. Without `mdref` the Branch parameter is rendered.
 
-* Only refs listed in the drop-down can be opened: any other `mdref` value shows a warning and falls back to Branch.
-* `mdref` applies to every macro with a ref switcher on the page.
-* The drop-down is shown on page view and macro preview only, exports (PDF, Word, ...) render Branch.
+- Only refs listed in the drop-down can be opened: any other `mdref` value shows a warning and falls back to Branch.
+- `mdref` applies to every macro with a ref switcher on the page.
+- The drop-down is shown on page view and macro preview only, exports (PDF, Word, ...) render Branch.
 
 Ref Filter is a regular expression, matched against the refs with a time limit of 5 seconds in total (the drop-down then shows "Could not load branches and tags" and `mdref` is ignored).
 Administrators can change the limit with the JVM option `-Dmdrenderer.refFilterTimeoutMs=<milliseconds>`.
@@ -111,17 +120,22 @@ A ref whose name is so long that the pattern overflows the stack on it is left o
 
 ### Subversion Parameters
 
-| Name                  | Required | Default Value | Description                                                                                 |
-|-----------------------|----------|---------------|---------------------------------------------------------------------------------------------|
-| Client Country        | Y        | N/A           | Client country name (e.g. Angola, Italy)                                                    |
-| Client Code           | Y        | N/A           | Customer code (e.g. OWI_AGOEMIS, OWI_ITAICBPI)                                              |
-| Branch Path           | N        | branches/int  | Path from Client Code folder to Branch folder (e.g. trunk, branches/int, ...)               |
-| Path to Markdown File | Y        | N/A           | Path from Branch folder to markdown file (e.g. cards/src/javapipes/LISMCOutward/README.md)  |
+
+| Name                  | Required | Default Value | Description                                   |
+| --------------------- | -------- | ------------- | --------------------------------------------- |
+| Client Country        | Y        | N/A           | Client country name (e.g. Angola, Italy)      |
+| Client Code           | Y        | N/A           | Customer code                                 |
+| Branch Path           | N        | branches/int  | Path from Client Code folder to Branch folder |
+| Path to Markdown File | Y        | N/A           | Path from Branch folder to markdown file      |
+
 
 ### <span id="1"> Plain URL Parameters
-| Name             | Required | Default Value | Description                                                |
-|------------------|----------|---------------|------------------------------------------------------------|
-| Plain URL        | Y        | N/A           | Complete URL, with clear username and password within it   |
+
+
+| Name      | Required | Default Value | Description                                              |
+| --------- | -------- | ------------- | -------------------------------------------------------- |
+| Plain URL | Y        | N/A           | Complete URL, with clear username and password within it |
+
 
 > **Note:** This approach is mainly kept for legacy reasons but using it is unadvised as it uses clear credentials, which might pose a security risk.
 
@@ -131,16 +145,17 @@ Only HTTPS protocol is supported for Git. For Subversion and Plain URL, both HTT
 
 Images can be embedded in two ways:
 
-* Through their direct base64 string representation.
-* Through their relative path to the markdown file being rendered (Git only; `png`, `jpg`, `jpeg`, `gif`, `svg` and `webp`). Absolute addresses are left as they are.
+- Through their direct base64 string representation.
+- Through their relative path to the markdown file being rendered (Git only; `png`, `jpg`, `jpeg`, `gif`, `svg` and `webp`). Absolute addresses are left as they are.
 
 A markdown file larger than 10 MB is not loaded, whatever the source (for Git this also applies to an image).
 Images of one markdown file are embedded up to 10 MB in total, each image is loaded once however often it is used; the images over that limit keep their path.
 
 Supported Confluence extensions:
-* Tables
-* Table of Contents
-* Code block
+
+- Tables
+- Table of Contents
+- Code block
 
 
 
@@ -156,18 +171,18 @@ Supported Confluence extensions:
 
 > File structure:
 >
->```
+> ```
 > root folder
 > ├── README.md
 > └── pictures
 >     └── image.png
->```
->    
+> ```
+>
 > README.md:
-> 
->```
+>
+> ```
 > ![relativePathImage](pictures/image.png)
->```
+> ```
 
 ## Local testing
 
