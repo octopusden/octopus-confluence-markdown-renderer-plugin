@@ -123,7 +123,7 @@ A ref whose name is so long that the pattern overflows the stack on it is left o
 
 | Name                  | Required | Default Value | Description                                   |
 | --------------------- | -------- | ------------- | --------------------------------------------- |
-| Client Country        | Y        | N/A           | Client country name (e.g. Angola, Italy)      |
+| Client Country        | Y        | N/A           | Client country name                           |
 | Client Code           | Y        | N/A           | Customer code                                 |
 | Branch Path           | N        | branches/int  | Path from Client Code folder to Branch folder |
 | Path to Markdown File | Y        | N/A           | Path from Branch folder to markdown file      |
