@@ -77,6 +77,17 @@ public class MarkdownRenderer {
         }
     }
 
+    // Every flexmark class the macro needs is loaded here, on a shallow stack. Deeply nested markdown that overflows the stack
+    // while a class is being initialised leaves that class unusable until the plugin is reloaded (NoClassDefFoundError for
+    // every later page that needs it), and a hostile file could be the first one rendered after a restart.
+    private static final String WARM_UP = "# Title\n\n[TOC]\n\n*a* **b** `c` &amp; &copy; [l](https://example.com) ![i](data:image/png;base64,AAAA)\n\n"
+            + "| a | b |\n|---|---|\n| 1 | 2 |\n\n- item\n\n> quote\n\n```java\ncode\n```\n\n<b>x</b>\n";
+
+    static {
+        new MarkdownRenderer(true).toHtml(WARM_UP);
+        new MarkdownRenderer(false).toHtml(WARM_UP);
+    }
+
     private final boolean escapeHtml;
 
     /** Raw HTML in the markdown is shown as text: the safe default, see {@link #MarkdownRenderer(boolean)}. */
