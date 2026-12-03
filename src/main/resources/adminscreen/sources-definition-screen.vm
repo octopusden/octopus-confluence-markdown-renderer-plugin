@@ -104,9 +104,7 @@
         .mdr-icon-btn:disabled { opacity: 0.4; cursor: default; }
         .mdr-icon-btn:focus-visible, .mdr-btn:focus-visible { outline: 2px solid var(--mdr-focus); outline-offset: 1px; }
 
-        /* the row being edited stays as the header of the form that opens under it */
-        .mdr-table tbody tr.mdr-row-current td { background: var(--ds-background-selected, #f2f7ff); border-bottom-color: transparent; }
-        .mdr-table tbody tr.mdr-row-current td:first-child { box-shadow: inset 3px 0 0 var(--mdr-accent); }
+        /* the row being edited is replaced by its form */
         .mdr-table tbody tr.mdr-row-open td { padding: 0; background: var(--ds-background-selected, #f2f7ff); box-shadow: inset 3px 0 0 var(--mdr-accent); }
         .mdr-table tbody tr.mdr-row-open:hover td { background: var(--ds-background-selected, #f2f7ff); }
         .mdr-expand { overflow-wrap: normal !important; }
@@ -306,36 +304,7 @@
                     #foreach($source in $savedSources.entrySet())
                         #if("PLAIN_URL" != $source.value.getSourceType())
                             #if($editedSrcName && $editedSrcName == $source.key)
-                                #set($rowClass = "mdr-row-current")
-                            #else
-                                #set($rowClass = "")
-                            #end
-                            <tr class="$rowClass">
-                                <td class="existingName mdr-name">$action.html($source.key)</td>
-                                <td>#if("$source.value.getSourceType().getDisplayName()" == "Git")<span class="mdr-badge mdr-badge-git">Git</span>#else<span class="mdr-badge mdr-badge-svn">$source.value.getSourceType().getDisplayName()</span>#end</td>
-                                <td class="mdr-url">$action.html($source.value.getSourceUrl())</td>
-                                <td>$action.html($source.value.getSourceUsername())</td>
-                                ## Confluence boxes what a method returns, and #if sees a boxed false as true: the flag is compared as text
-                                <td>#if("$source.value.allowRawHtml" == "true")<span class="mdr-badge mdr-badge-warn" title="HTML in this source's markdown is rendered and runs as script for everyone who opens the page">Allowed</span>#else<span class="mdr-badge mdr-badge-ok" title="HTML in this source's markdown is shown as text">Escaped</span>#end</td>
-                                <td class="mdr-actions-cell">
-                                    #if($rowClass == "")
-                                    <form action="?key=${spaceKey}" method="post">
-                                        <input type="hidden" name="rqAction" value="edit"/>
-                                        <input type="hidden" name="atl_token" value="$atlToken"/>
-                                        <input type="hidden" name="pickedKey" value="$action.html($source.key)"/>
-                                        <button type="submit" name="edit" class="mdr-icon-btn" title="Edit"><svg viewBox="0 0 24 24"><path d="M4.02 19.23a1 1 0 001.18 1.18l3.81-.78-4.21-4.21-.78 3.81zM19.844 6.707l-2.12-2.122A1.997 1.997 0 0016.308 4c-.512 0-1.024.195-1.415.585l-9.757 9.758 4.95 4.95 9.757-9.758a2 2 0 000-2.828z" fill="currentColor" fill-rule="evenodd"></path></svg></button>
-                                    </form>
-                                    <form action="?key=${spaceKey}" method="post" data-name="$action.html($source.key)" onsubmit="return confirmDelete(this)">
-                                        <input type="hidden" name="rqAction" value="delete"/>
-                                        <input type="hidden" name="atl_token" value="$atlToken"/>
-                                        <input type="hidden" name="pickedKey" value="$action.html($source.key)"/>
-                                        <button type="submit" name="delete" class="mdr-icon-btn mdr-danger" title="Delete"><svg viewBox="0 0 24 24"><path d="M5 5a1 1 0 00-1 1v1h16V6a1 1 0 00-1-1H5zm11.15 15H7.845a1 1 0 01-.986-.835L5 8h14l-1.864 11.166a.999.999 0 01-.986.834M9 4.5a.5.5 0 01.491-.5h5.018a.5.5 0 01.491.5V5H9v-.5z" fill="currentColor" fill-rule="evenodd"></path></svg></button>
-                                    </form>
-                                    #end
-                                </td>
-                            </tr>
-                            #if($rowClass != "")
-                            ## the row opens into the same form as "Add a source"
+                            ## the row of the source being edited is replaced by the form: both would show the same data twice
                             <tr class="mdr-row-open">
                                 <td colspan="6" class="mdr-expand">
                                     <div class="mdr-panel">
@@ -344,6 +313,29 @@
                                     </div>
                                 </td>
                             </tr>
+                            #else
+                                <tr>
+                                    <td class="existingName mdr-name">$action.html($source.key)</td>
+                                    <td>#if("$source.value.getSourceType().getDisplayName()" == "Git")<span class="mdr-badge mdr-badge-git">Git</span>#else<span class="mdr-badge mdr-badge-svn">$source.value.getSourceType().getDisplayName()</span>#end</td>
+                                    <td class="mdr-url">$action.html($source.value.getSourceUrl())</td>
+                                    <td>$action.html($source.value.getSourceUsername())</td>
+                                    ## Confluence boxes what a method returns, and #if sees a boxed false as true: the flag is compared as text
+                                    <td>#if("$source.value.allowRawHtml" == "true")<span class="mdr-badge mdr-badge-warn" title="HTML in this source's markdown is rendered and runs as script for everyone who opens the page">Allowed</span>#else<span class="mdr-badge mdr-badge-ok" title="HTML in this source's markdown is shown as text">Escaped</span>#end</td>
+                                    <td class="mdr-actions-cell">
+                                        <form action="?key=${spaceKey}" method="post">
+                                            <input type="hidden" name="rqAction" value="edit"/>
+                                            <input type="hidden" name="atl_token" value="$atlToken"/>
+                                            <input type="hidden" name="pickedKey" value="$action.html($source.key)"/>
+                                            <button type="submit" name="edit" class="mdr-icon-btn" title="Edit"><svg viewBox="0 0 24 24"><path d="M4.02 19.23a1 1 0 001.18 1.18l3.81-.78-4.21-4.21-.78 3.81zM19.844 6.707l-2.12-2.122A1.997 1.997 0 0016.308 4c-.512 0-1.024.195-1.415.585l-9.757 9.758 4.95 4.95 9.757-9.758a2 2 0 000-2.828z" fill="currentColor" fill-rule="evenodd"></path></svg></button>
+                                        </form>
+                                        <form action="?key=${spaceKey}" method="post" data-name="$action.html($source.key)" onsubmit="return confirmDelete(this)">
+                                            <input type="hidden" name="rqAction" value="delete"/>
+                                            <input type="hidden" name="atl_token" value="$atlToken"/>
+                                            <input type="hidden" name="pickedKey" value="$action.html($source.key)"/>
+                                            <button type="submit" name="delete" class="mdr-icon-btn mdr-danger" title="Delete"><svg viewBox="0 0 24 24"><path d="M5 5a1 1 0 00-1 1v1h16V6a1 1 0 00-1-1H5zm11.15 15H7.845a1 1 0 01-.986-.835L5 8h14l-1.864 11.166a.999.999 0 01-.986.834M9 4.5a.5.5 0 01.491-.5h5.018a.5.5 0 01.491.5V5H9v-.5z" fill="currentColor" fill-rule="evenodd"></path></svg></button>
+                                        </form>
+                                    </td>
+                                </tr>
                             #end
                         #elseif($allowPlainUrl && "PLAIN_URL" == $source.value.getSourceType())
                             <tr id="plainUrlRow">
