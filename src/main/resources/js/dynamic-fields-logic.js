@@ -6,7 +6,7 @@
     const svnSourceType = "SUBVERSION";
     const plainUrlSourceType = "PLAIN_URL";
     const selectNodes = ["sourceName"];
-    const inputNodes = ["svnCountry", "projectKey", "mainRepository", "pathToMarkdownFile", "branch", "plainUrl", "svnBranchPath", "refSwitcher", "refFilter", "hideFileHeaders", "escapeHtml"];
+    const inputNodes = ["svnCountry", "projectKey", "mainRepository", "pathToMarkdownFile", "branch", "plainUrl", "svnBranchPath", "refSwitcher", "refFilter", "hideFileHeaders"];
     const i18nKeyDescNameTempl = "MarkdownRendererPlugin.mdrenderer-macro.param.{0}.{1}.desc";
     const i18nKeyLabelNameTempl = "MarkdownRendererPlugin.mdrenderer-macro.param.{0}.{1}.label";
     var sourceType = "";

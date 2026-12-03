@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -149,5 +150,46 @@ public class AdminSpaceActionsTest {
     public void escapesTextForTheScreen() {
         assertEquals("&lt;script&gt;", action.html("<script>"));
         assertEquals("", action.html(null));
+    }
+
+    @Test
+    public void savesTheRawHtmlSettingOfASource() {
+        send("POST", true, "rqAction", "add", "newSourceName", "trusted", "newSourceType", "Git",
+                "newSourceUrl", "https://x", "newSourceUser", "u", "newSourcePwd", "p", "newSourceAllowRawHtml", "on");
+        send("POST", true, "rqAction", "add", "newSourceName", "plain", "newSourceType", "Git",
+                "newSourceUrl", "https://x", "newSourceUser", "u", "newSourcePwd", "p");
+
+        assertTrue(stored.get("trusted").isAllowRawHtml());
+        assertFalse("not ticked means escaped", stored.get("plain").isAllowRawHtml());
+        assertFalse("an existing source stays escaped", stored.get("git").isAllowRawHtml());
+    }
+
+    @Test
+    public void editingASourceCanTurnRawHtmlOnAndOff() {
+        send("POST", true, "rqAction", "add", "replacedName", "git", "newSourceName", "git", "newSourceType", "Git",
+                "newSourceUrl", "https://git.example.com", "newSourceUser", "user", "newSourcePwd", "", "newSourceAllowRawHtml", "on");
+        assertTrue(stored.get("git").isAllowRawHtml());
+        assertEquals("the password is kept", "secret", stored.get("git").getSourcePassword());
+
+        send("POST", true, "rqAction", "add", "replacedName", "git", "newSourceName", "git", "newSourceType", "Git",
+                "newSourceUrl", "https://git.example.com", "newSourceUser", "user", "newSourcePwd", "");
+        assertFalse(stored.get("git").isAllowRawHtml());
+    }
+
+    @Test
+    public void theEditFormShowsTheSavedRawHtmlSetting() {
+        stored.put("trusted", new SourceProperties(SourceType.GIT, "https://x", "u", "p", true));
+
+        send("POST", true, "rqAction", "edit", "pickedKey", "trusted");
+
+        assertTrue(action.getEditedSrcProperties().isAllowRawHtml());
+    }
+
+    @Test
+    public void rawHtmlCannotBeChangedWithoutTheSecurityToken() {
+        send("POST", false, "rqAction", "add", "newSourceName", "evil", "newSourceType", "Git",
+                "newSourceUrl", "https://x", "newSourceUser", "u", "newSourcePwd", "p", "newSourceAllowRawHtml", "on");
+
+        assertNull(stored.get("evil"));
     }
 }

@@ -32,3 +32,23 @@
 #macro-browser-dialog:has(#macro-param-sourceName) .macro-input-fields input[type="checkbox"] {
     width: auto;
 }
+
+/* The stock preview is an iframe fixed at 386px (min-height 385px for its box): let it fill the container under the header instead */
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-preview-container {
+    display: flex;
+    flex-direction: column;
+}
+
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-preview-header {
+    flex: 0 0 auto;
+}
+
+#macro-browser-dialog:has(#macro-param-sourceName) #macro-browser-preview {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+#macro-browser-dialog:has(#macro-param-sourceName) #macro-browser-preview iframe {
+    display: block; /* an inline iframe leaves a few pixels under it for the text baseline, and the container would scroll */
+    height: 100%;
+}

@@ -25,10 +25,17 @@ This list can be reached and amended through the following steps:
    - URL -&gt; base address of the files repository (e.g. [https://github.com](https://github.com)).
    - User -&gt; username of the user used to connect to files repository. It is advised to use a pre-defined technical user and not a personal one.
    - Password -&gt; password of the user used to connect to files repository. It is never shown again: when editing a source, leave the field empty to keep the saved password. Changing the URL requires entering the password again.
+   - Raw HTML -&gt; whether HTML written in the markdown of this source is shown as text (**escaped**, the default) or rendered (**allowed**). See the note below.
 
 > **Note:** the list of sources is shared by the whole Confluence instance, not kept per space: every Space Admin sees, edits and deletes the same sources, and every macro on every page uses them.
 > Passwords are never shown on the screen, but anyone who can change a source can point it to another server (this needs the password to be entered again), so give this privilege only to people you trust.
 > Every change on the screen is protected by a security token (XSRF), so a form on another site cannot change sources on behalf of a logged-in admin.
+>
+> **Raw HTML** is decided per source, by the administrator, never in the macro on a page. Tick it only for a source whose markdown is changed by people you fully trust:
+> allowed HTML runs as script in the session of everyone who opens the page. For a Git source with the ref switcher that means everyone who can push a branch matching Ref Filter.
+> Sources saved before the setting existed are escaped, so tags such as `<br>` or `<details>` in their markdown are shown as text until the setting is ticked.
+> Whichever way it is set, a link or image written in markdown whose target starts with `javascript:`, `vbscript:` or `data:` (except `data:image/...` images, which the plugin inlines itself)
+> is neutralised: the link goes to `#`, the image is left out. HTML written by hand in the markdown is not checked: with raw HTML allowed it is rendered as is, `<a href="javascript:...">` included.
 
 Here is an example of a configured Sources List:
 
@@ -53,20 +60,6 @@ so there is no need to open the macro settings to see where the markdown is take
 
 The "Edit ´Markdown Renderer Plugin Macro´ Macro" screen is larger than the standard Confluence macro dialog: up to 1100 px wide and 900 px high (at most 92% of the window width and 88% of its height).
 The parameters take 35% of the width and the preview the other 65%, and the input fields fill their column, so there is no horizontal scrolling. Other macros' dialogs are not affected.
-
-### All sources
-
-
-| Name                  | Required | Default Value | Description                                                                   |
-| --------------------- | -------- | ------------- | ----------------------------------------------------------------------------- |
-| Show raw HTML as text | N        | on            | On: HTML tags in the markdown are shown as text. Off: they are rendered as is |
-
-
-> **Note:** with "Show raw HTML as text" off, anyone who can change the markdown (for a Git source with the ref switcher: anyone who can push a branch matching Ref Filter)
-> can run script in the session of everyone who opens the page. Turn it off only for sources and refs you fully trust.
-> Whichever way it is set, a link or image written in markdown whose target starts with `javascript:`, `vbscript:` or `data:` (except `data:image/...` images, which the plugin inlines itself)
-> is neutralised: the link goes to `#`, the image is left out. HTML written by hand in the markdown is not checked: with the setting off it is rendered as is, `<a href="javascript:...">` included.
-> A macro saved before this parameter existed has it on, so tags such as `<br>` or `<details>` in its markdown are now shown as text until the parameter is turned off.
 
 ### Git Parameters
 
@@ -116,7 +109,7 @@ Administrators can change the limit with the JVM option `-Dmdrenderer.refFilterT
 A ref whose name is so long that the pattern overflows the stack on it is left out of the list (a warning goes to the Confluence log), the other refs are listed as usual.
 
 > **Note:** anyone who can push to a ref matching the filter can make a page show their content through a `mdref` link, so keep the filter to refs you trust (e.g. release branches and tags).
-> With "Show raw HTML as text" off (see [All sources](#all-sources)) this also lets them run script in the viewer's session.
+> If raw HTML is allowed for the source (see [Source List Configuration](#source-list-configuration)) this also lets them run script in the viewer's session.
 
 ### Subversion Parameters
 

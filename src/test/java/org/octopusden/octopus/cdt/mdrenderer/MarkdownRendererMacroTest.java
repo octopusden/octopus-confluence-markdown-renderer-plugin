@@ -43,6 +43,7 @@ public class MarkdownRendererMacroTest {
     private static final String TWO_BRANCHES = "{\"values\":[{\"id\":\"refs/heads/master\",\"displayId\":\"master\"},"
             + "{\"id\":\"refs/heads/feature\",\"displayId\":\"feature\"}]}";
     private TestHttpsServer server;
+    private boolean allowRawHtml;
 
     @Before
     public void startServer() throws Exception {
@@ -83,7 +84,7 @@ public class MarkdownRendererMacroTest {
         MarkdownRendererSettings settings = new MarkdownRendererSettings(null) {
             @Override
             public Map<String, SourceProperties> getDeserializedSourcesMap() {
-                return Collections.singletonMap("git", new SourceProperties(SourceType.GIT, server.url(), "user", "pwd"));
+                return Collections.singletonMap("git", new SourceProperties(SourceType.GIT, server.url(), "user", "pwd", allowRawHtml));
             }
         };
         ConversionContext context = (ConversionContext) Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -156,19 +157,28 @@ public class MarkdownRendererMacroTest {
     }
 
     @Test
-    public void showsRawHtmlAsTextUnlessTurnedOff() {
+    public void showsRawHtmlAsTextUnlessTheSourceAllowsIt() {
         bitbucket("<b>bold</b> <script>alert(1)</script>");
 
         String byDefault = render(Collections.<String, String>emptyMap(), null);
-        String explicitlyOn = render(Collections.singletonMap("escapeHtml", "true"), null);
-        String off = render(Collections.singletonMap("escapeHtml", "false"), null);
+        allowRawHtml = true;
+        String allowed = render(Collections.<String, String>emptyMap(), null);
 
-        for (String html : new String[]{byDefault, explicitlyOn}) {
-            assertTrue(html, html.contains("&lt;b&gt;bold&lt;/b&gt;"));
-            assertFalse(html.contains("<script>alert"));
-        }
-        assertTrue(off, off.contains("<b>bold</b>"));
-        assertTrue(off.contains("<script>alert(1)</script>"));
+        assertTrue(byDefault, byDefault.contains("&lt;b&gt;bold&lt;/b&gt;"));
+        assertFalse(byDefault.contains("<script>alert"));
+        assertTrue(allowed, allowed.contains("<b>bold</b>"));
+        assertTrue(allowed.contains("<script>alert(1)</script>"));
+    }
+
+    @Test
+    public void aMacroParameterCannotTurnTheEscapingOff() {
+        // the parameters are the page editor's: an old macro that still has escapeHtml=false, or one written by an attacker, changes nothing
+        bitbucket("<b>bold</b> <script>alert(1)</script>");
+
+        String html = render(Collections.singletonMap("escapeHtml", "false"), null);
+
+        assertTrue(html, html.contains("&lt;b&gt;bold&lt;/b&gt;"));
+        assertFalse(html.contains("<script>alert"));
     }
 
     @Test

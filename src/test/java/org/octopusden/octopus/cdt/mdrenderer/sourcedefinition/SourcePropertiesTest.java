@@ -4,7 +4,9 @@ import com.google.gson.Gson;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class SourcePropertiesTest {
     @Test
@@ -32,5 +34,23 @@ public class SourcePropertiesTest {
         assertNull(read.getSourceUrl());
         assertNull(read.getSourceUsername());
         assertNull(read.getSourcePassword());
+    }
+
+    @Test
+    public void rawHtmlIsOffUnlessTheAdministratorTurnedItOn() {
+        assertFalse(new SourceProperties(SourceType.GIT, "https://x", "u", "p").isAllowRawHtml());
+        // a source saved before the setting existed
+        assertFalse(new SourceProperties("{\"sourceType\":\"GIT\",\"sourceUrl\":\"https://x\"}").isAllowRawHtml());
+        // anything that is not a plain true/false must not break the list or switch it on
+        assertFalse(new SourceProperties("{\"sourceType\":\"GIT\",\"allowRawHtml\":{\"a\":1}}").isAllowRawHtml());
+        assertFalse(new SourceProperties("{\"sourceType\":\"GIT\",\"allowRawHtml\":null}").isAllowRawHtml());
+        assertFalse(new SourceProperties("{\"sourceType\":\"GIT\",\"allowRawHtml\":\"yes\"}").isAllowRawHtml());
+    }
+
+    @Test
+    public void rawHtmlSettingSurvivesTheRoundTripThroughJson() {
+        String json = new Gson().toJson(new SourceProperties(SourceType.GIT, "https://x", "u", "p", true));
+
+        assertTrue(new SourceProperties(json).isAllowRawHtml());
     }
 }

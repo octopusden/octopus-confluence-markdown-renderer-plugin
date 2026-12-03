@@ -96,6 +96,8 @@ public class AdminSpaceActions extends SpaceAdminAction {
         String newSourceType = request.getParameter("newSourceType");
         String newSourceUrl = request.getParameter("newSourceUrl");
         String newSourceUser = request.getParameter("newSourceUser");
+        // a checkbox: sent when ticked, absent otherwise
+        boolean allowRawHtml = request.getParameter("newSourceAllowRawHtml") != null;
         // set when the form was filled by "edit": saving replaces that source, under the same or a new name
         String replacedName = request.getParameter("replacedName");
 
@@ -128,7 +130,7 @@ public class AdminSpaceActions extends SpaceAdminAction {
             if (replaced != null) {
                 savedSources.remove(replacedName);
             }
-            savedSources.put(newSourceName, new SourceProperties(type, newSourceUrl, newSourceUser, newSourcePwd));
+            savedSources.put(newSourceName, new SourceProperties(type, newSourceUrl, newSourceUser, newSourcePwd, allowRawHtml));
             markdownRendererSettings.serializeAndSetMap(savedSources);
         }
     }
