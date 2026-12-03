@@ -42,7 +42,7 @@
 
         .mdr-table-wrap { overflow-x: auto; }
         /* fixed column widths: the table must not jump when a row turns into the edit form */
-        .mdr-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 900px; }
+        .mdr-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 940px; }
         .mdr-table td { overflow-wrap: anywhere; }
         .mdr-table th {
             padding: 8px 10px;
@@ -286,8 +286,8 @@
             <div class="mdr-table-wrap">
                 <table class="mdr-table">
                     <colgroup>
-                        <col style="width: 16%"/><col style="width: 6%"/><col style="width: 40%"/><col style="width: 22%"/>
-                        <col style="width: 8%"/><col style="width: 8%"/>
+                        <col style="width: 15%"/><col style="width: 6%"/><col style="width: 41%"/><col style="width: 19%"/>
+                        <col style="width: 10%"/><col style="width: 9%"/>
                     </colgroup>
                     <thead>
                         <tr>
@@ -295,7 +295,7 @@
                             <th>Type</th>
                             <th>URL</th>
                             <th>User</th>
-                            <th class="mdr-center" title="Whether HTML written in the markdown is shown as text (escaped) or rendered (allowed)">Raw HTML</th>
+                            <th title="Whether HTML written in the markdown is shown as text (escaped) or rendered (allowed)">Raw HTML</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -316,7 +316,7 @@
                                 <td class="mdr-url">$action.html($source.value.getSourceUrl())</td>
                                 <td>$action.html($source.value.getSourceUsername())</td>
                                 ## Confluence boxes what a method returns, and #if sees a boxed false as true: the flag is compared as text
-                                <td class="mdr-center">#if("$source.value.allowRawHtml" == "true")<span class="mdr-badge mdr-badge-warn" title="HTML in this source's markdown is rendered and runs as script for everyone who opens the page">Allowed</span>#else<span class="mdr-badge mdr-badge-ok" title="HTML in this source's markdown is shown as text">Escaped</span>#end</td>
+                                <td>#if("$source.value.allowRawHtml" == "true")<span class="mdr-badge mdr-badge-warn" title="HTML in this source's markdown is rendered and runs as script for everyone who opens the page">Allowed</span>#else<span class="mdr-badge mdr-badge-ok" title="HTML in this source's markdown is shown as text">Escaped</span>#end</td>
                                 <td class="mdr-actions-cell">
                                     #if($rowClass == "")
                                     <form action="?key=${spaceKey}" method="post">
