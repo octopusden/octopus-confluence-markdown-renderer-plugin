@@ -182,7 +182,9 @@
     #macro(fPwd $mode)<input type="password" id="newSourcePwd" name="newSourcePwd" class="mdr-input" oninput="checkEnableSave()" autocomplete="new-password" #if($mode == "edit") placeholder="unchanged" #end/>#end
     #macro(fRaw $mode)<input type="checkbox" id="newSourceAllowRawHtml" name="newSourceAllowRawHtml" class="mdr-check" #if("$vRaw" == "true") checked #end/>#end
     ## One form for adding a source and for editing one (the row opens into it). Its fields come from the $v... values below.
-    ## Everything is text: Confluence boxes what a method returns, and #if sees a boxed false as true.
+    ## Type and flag are compared as text: Confluence boxes what a method returns, and #if sees a boxed false as true.
+    ## Name, URL and user are assigned WITHOUT quotes: a quoted "$x" is HTML-escaped while it is built, and $action.html() below
+    ## would escape it a second time (R&D would come back as R&amp;amp;D and a save would rename the source).
     #macro(sourceForm $mode)
         #set($vName = "")
         #set($vType = "")
@@ -190,16 +192,16 @@
         #set($vUser = "")
         #set($vRaw = "false")
         #if($mode == "edit")
-            #set($vName = "$editedFormName")
+            #set($vName = $editedFormName)
             #set($vType = "$editedSrcProperties.getSourceType().getDisplayName()")
-            #set($vUrl = "$editedSrcProperties.getSourceUrl()")
-            #set($vUser = "$editedSrcProperties.getSourceUsername()")
+            #set($vUrl = $editedSrcProperties.getSourceUrl())
+            #set($vUser = $editedSrcProperties.getSourceUsername())
             #set($vRaw = "$editedSrcProperties.allowRawHtml")
         #elseif("$addFormOpen" == "true")
-            #set($vName = "$addFormName")
+            #set($vName = $addFormName)
             #set($vType = "$addFormType")
-            #set($vUrl = "$addFormUrl")
-            #set($vUser = "$addFormUser")
+            #set($vUrl = $addFormUrl)
+            #set($vUser = $addFormUser)
             #set($vRaw = "$addFormRawHtml")
         #end
         <form action="?key=${spaceKey}" method="post" class="mdr-form">

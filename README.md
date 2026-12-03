@@ -31,8 +31,10 @@ This list can be reached and amended through the following steps:
 > Passwords are never shown on the screen, but anyone who can change a source can point it to another server (this needs the password to be entered again), so give this privilege only to people you trust.
 > Every change on the screen is protected by a security token (XSRF), so a form on another site cannot change sources on behalf of a logged-in admin.
 >
-> **Raw HTML** is decided per source, by the administrator, never in the macro on a page. Tick it only for a source whose markdown is changed by people you fully trust:
-> allowed HTML runs as script in the session of everyone who opens the page. For a Git source with the ref switcher that means everyone who can push a branch matching Ref Filter.
+> **Raw HTML** is decided per source, by the administrator, never in the macro on a page. A source is not one repository: the page editor picks the project, repository, branch and path
+> in the macro (for Subversion the client, branch path and path), so "the markdown of this source" is everything the source's technical user can read. Allowed HTML runs as script
+> in the session of everyone who opens the page, so tick it only if you fully trust everyone who can change anything in that reach, and every page editor, who can point a macro at it.
+> For a Git source with the ref switcher that also means everyone who can push a branch matching Ref Filter.
 > Sources saved before the setting existed are escaped, so tags such as `<br>` or `<details>` in their markdown are shown as text until the setting is ticked.
 > Whichever way it is set, a link or image written in markdown whose target starts with `javascript:`, `vbscript:` or `data:` (except `data:image/...` images, which the plugin inlines itself)
 > is neutralised: the link goes to `#`, the image is left out. HTML written by hand in the markdown is not checked: with raw HTML allowed it is rendered as is, `<a href="javascript:...">` included.
@@ -82,7 +84,7 @@ The ref switcher and Branch work as for a single file: the files are listed on t
 - Subdirectories are not searched.
 - If the type of the path cannot be checked (e.g. no access), a warning with the reason is shown above the result and the path is rendered as a single file.
 - At most 50 files are shown (a warning tells how many were skipped), and rendering stops once the fetched markdown exceeds about 3 MB.
-- Every file costs at least two requests to the git server on each page view, so prefer small directories.
+- Every page view asks the git server whether the path is a directory (1 request), lists it (1 request per 1000 entries), and downloads each file (1 request) and each image in it (1 request), so prefer small directories.
 - Headings keep their own ids, so files with the same heading text produce duplicate anchors on the page.
 
 #### Ref switcher
@@ -131,6 +133,8 @@ A ref whose name is so long that the pattern overflows the stack on it is left o
 
 
 > **Note:** This approach is mainly kept for legacy reasons but using it is unadvised as it uses clear credentials, which might pose a security risk.
+> HTML in the markdown of a Plain URL page is always shown as text: "Raw HTML" is a setting of the sources in the list, and Plain URL has none.
+> A legacy page that relied on HTML coming through a Plain URL now shows the tags as text.
 
 ## Features
 
