@@ -14,18 +14,25 @@ This list can be reached and amended through the following steps:
 
 1. As Space Admin, go to "Space Tools" --&gt; "Apps"
 2. In the screen select "Markdown Renderer" tab
-3. There you should see the following screen:
+3. There you should see the following screen (nothing is configured yet):
 
-   ![initialAdminScreen](src/main/resources/images/initialAdminScreen.png)<br/>
-    Checking "Allow Plain URL" enables usage of Plain URL source for users, refer to section [Plain URL Parameters](#1) for more information.<br/>
-    "Sources List" presents the table of sources that plugin shall propose to users. From there you can view, add, edit and delete sources. The pencil turns the source's own row into the edit form (Save or Cancel at its end); if a save is refused, the row stays open with what you typed.
-    <br/> Each source has the following parameters:
+   ![initialAdminScreen](src/main/resources/images/initialAdminScreen.png)
+
+   The "Sources" card lists the sources the plugin proposes to users. "+ Add source" opens the "Add a source" form:
+
+   ![addSourceScreen](src/main/resources/images/addSourceScreen.png)
+
+   Each source has the following parameters:
    - Name -&gt; name of the source, must be unique.
-   - Type -&gt; source type either Git, SVN or Plain URL (last one is technical and cannot be directly added by Admin).
+   - Type -&gt; source type either Git or SVN (a Plain URL source is technical and cannot be added here, see "Allow Plain URL" below).
    - URL -&gt; base address of the files repository (e.g. [https://github.com](https://github.com)).
    - User -&gt; username of the user used to connect to files repository. It is advised to use a pre-defined technical user and not a personal one.
    - Password -&gt; password of the user used to connect to files repository. It is never shown again: when editing a source, leave the field empty to keep the saved password. Changing the URL requires entering the password again.
    - Raw HTML -&gt; whether HTML written in the markdown of this source is shown as text (**escaped**, the default) or rendered (**allowed**). See the note below.
+
+   In the list, the pencil replaces the source's row with the same form filled with its data ("Save changes" or "Cancel"; if a save is refused, the form stays open with what you typed),
+   and the trash can deletes the source after a confirmation.
+   The "Allow Plain URL" switch at the bottom enables the Plain URL source for users, refer to section [Plain URL Parameters](#1) for more information.
 
 > **Note:** the list of sources is shared by the whole Confluence instance, not kept per space: every Space Admin sees, edits and deletes the same sources, and every macro on every page uses them.
 > Passwords are never shown on the screen, but anyone who can change a source can point it to another server (this needs the password to be entered again), so give this privilege only to people you trust.
@@ -43,7 +50,6 @@ Here is an example of a configured Sources List:
 
 ![filledAdminScreen](src/main/resources/images/filledAdminScreen.png)
 
-<br/>
 
 > **Note:** when used within a page, plugin works by referencing the selected source based on its name. In case this source is renamed and/or removed, plugin will then display the following message instead:
 >
