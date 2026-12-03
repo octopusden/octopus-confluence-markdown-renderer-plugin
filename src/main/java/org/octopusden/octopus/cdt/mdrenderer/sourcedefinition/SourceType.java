@@ -31,6 +31,9 @@ public enum SourceType {
     }
     
     public static SourceType valueOfOrDeprecated(String displayName) {
+        if (displayName == null) {
+            return DEPRECATED;
+        }
         try {
             return valueOf(displayName);
         } catch (IllegalArgumentException e) {

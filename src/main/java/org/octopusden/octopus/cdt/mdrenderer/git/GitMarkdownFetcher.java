@@ -1,42 +1,71 @@
 package org.octopusden.octopus.cdt.mdrenderer.git;
 
+import com.atlassian.confluence.util.HtmlUtil;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
 import org.octopusden.octopus.cdt.mdrenderer.renderingengine.IMarkdownFetcher;
+import org.octopusden.octopus.cdt.mdrenderer.renderingengine.UrlText;
 
 import javax.net.ssl.HttpsURLConnection;
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.io.UnsupportedEncodingException;
-import java.net.CookieHandler;
-import java.net.CookieManager;
-import java.net.CookiePolicy;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-import static javax.xml.bind.DatatypeConverter.printBase64Binary;
-
-public class GitMarkdownFetcher implements IMarkdownFetcher {
+public final class GitMarkdownFetcher implements IMarkdownFetcher {
     private static final String IMAGE_PATH_GROUP = "path";
-    private static final Pattern REPLACE_PATTERN = Pattern.compile("!\\[.*]\\((?<" + IMAGE_PATH_GROUP + ">.+)\\)");
+    // lazy on purpose: two images in one line must be two matches. The path ends at ")" or a space (before an optional title)
+    private static final Pattern IMAGE_PATTERN = Pattern.compile("!\\[[^\\]]*]\\((?<" + IMAGE_PATH_GROUP + ">[^)\\s]+)");
+    // http://..., data:..., //host/..., #anchor: nothing to load from the repository
+    private static final Pattern NOT_RELATIVE = Pattern.compile("^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#)");
+    private static final Map<String, String> IMAGE_TYPES = new HashMap<>();
+    static {
+        IMAGE_TYPES.put("png", "image/png");
+        IMAGE_TYPES.put("jpg", "image/jpeg");
+        IMAGE_TYPES.put("jpeg", "image/jpeg");
+        IMAGE_TYPES.put("gif", "image/gif");
+        IMAGE_TYPES.put("svg", "image/svg+xml");
+        IMAGE_TYPES.put("webp", "image/webp");
+    }
+    private static final Logger LOG = LoggerFactory.getLogger(GitMarkdownFetcher.class);
     private static final Gson GSON = new GsonBuilder().create();
+    // shortcut: only the most recently modified refs of each kind are listed, add paging if repos need more
+    private static final int REFS_LIMIT = 100;
+    // shortcut: a directory listing stops after this many entries, the file limit in the macro is far below it
+    private static final int LIST_PAGE_SIZE = 1000;
+    private static final int LIST_PAGES_LIMIT = 5;
+    // the Ref Filter is a regex typed by the page editor: matching it must not hold a request thread for long.
+    // Admins can change the limit with -Dmdrenderer.refFilterTimeoutMs=...
+    static final long REF_FILTER_TIMEOUT_MS = Long.getLong("mdrenderer.refFilterTimeoutMs", 5_000L);
+    // images inlined into one markdown file, counted as they are put into the text: the same limit as for one file
+    static final long IMAGES_BYTES_LIMIT = 10L * 1024 * 1024;
     private final String basicUrl;
     private final String basicAuth;
     private final String path;
     private final String revision;
     private static class Error {
-        String message;
+        String message = "";
     }
     private static class ErrorResponse {
         @SuppressWarnings("MismatchedQueryAndUpdateOfCollection")
@@ -45,6 +74,74 @@ public class GitMarkdownFetcher implements IMarkdownFetcher {
     private static class TypeResponse {
         String type;
     }
+    // Gson DTOs: the defaults stand for a member missing from the JSON, Gson overwrites them otherwise
+    private static class Ref {
+        String id = "";
+        String displayId = "";
+    }
+    private static class RefPage {
+        List<Ref> values = Collections.emptyList();
+    }
+    static class BrowseName {
+        String name = "";
+    }
+    static class BrowseEntry {
+        String type = "";
+        BrowseName path = new BrowseName();
+    }
+    static class BrowseChildren {
+        List<BrowseEntry> values = Collections.emptyList();
+        boolean isLastPage;
+        int nextPageStart;
+    }
+    static class BrowsePage {
+        BrowseChildren children = new BrowseChildren();
+    }
+    /** The Ref Filter takes too long. */
+    public static final class RefFilterException extends RuntimeException {
+        private static final long serialVersionUID = 2870425937216540318L;
+
+        private RefFilterException(String message) {
+            super(message);
+        }
+    }
+
+    /** Text that stops a regex running on it once the deadline has passed: the matcher reads it char by char. */
+    private static final class TimeLimitedText implements CharSequence {
+        private final CharSequence text;
+        private final long deadlineNanos;
+        private final long timeoutMs;
+
+        private TimeLimitedText(CharSequence text, long deadlineNanos, long timeoutMs) {
+            this.text = text;
+            this.deadlineNanos = deadlineNanos;
+            this.timeoutMs = timeoutMs;
+        }
+
+        @Override
+        public int length() {
+            return text.length();
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (System.nanoTime() - deadlineNanos > 0) {
+                throw new RefFilterException("Ref Filter took longer than " + timeoutMs + " ms, make it simpler.");
+            }
+            return text.charAt(index);
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return new TimeLimitedText(text.subSequence(start, end), deadlineNanos, timeoutMs);
+        }
+
+        @Override
+        public String toString() {
+            return text.toString();
+        }
+    }
+
     public static class GitMarkdownFetcherException extends Exception {
         private static final long serialVersionUID = -6023227236242014753L;
         private GitMarkdownFetcherException(String message) {
@@ -57,57 +154,144 @@ public class GitMarkdownFetcher implements IMarkdownFetcher {
                 "rest/api/1.0/projects/" + URLEncoder.encode(projectKey, "UTF-8") +
                 "/repos/" + URLEncoder.encode(repository, "UTF-8");
 
-        this.basicAuth = "Basic " + printBase64Binary((sourceProperties.getSourceUsername() + ":" + sourceProperties.getSourcePassword()).getBytes(StandardCharsets.UTF_8));
+        this.basicAuth = UrlText.basicAuth(sourceProperties.getSourceUsername() + ":" + sourceProperties.getSourcePassword());
         this.path = path;
         this.revision = revision;
     }
 
-    private void checkType(String urlPath) throws Exception {
-        CookieHandler.setDefault(new CookieManager(null, CookiePolicy.ACCEPT_ALL));
-        HttpsURLConnection httpsURLConnection = (HttpsURLConnection) new URL(basicUrl + "/browse" + urlPath + "&type=true").openConnection();
-        httpsURLConnection.setRequestProperty("Authorization", basicAuth);
-        boolean isError = httpsURLConnection.getResponseCode() / 100 != 2;
-        try (InputStream inputStream = (isError) ? httpsURLConnection.getErrorStream() : httpsURLConnection.getInputStream()) {
-            BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
-            if (isError) {
-                StringBuilder text = new StringBuilder("**Errors**\n");
-                for (GitMarkdownFetcher.Error error : GSON.fromJson(bufferedReader, GitMarkdownFetcher.ErrorResponse.class).errors) {
-                    text.append("* ").append(error.message).append('\n');
-                }
-                throw new GitMarkdownFetcherException(text.toString());
-            } else {
-                String type = GSON.fromJson(bufferedReader, GitMarkdownFetcher.TypeResponse.class).type;
-                if (!"FILE".equalsIgnoreCase(type)) {
-                    throw new GitMarkdownFetcherException("**Invalid URL**\nType: " + type);
+    /**
+     * Branches then tags, most recently modified first, whose full id (refs/heads/..., refs/tags/...) matches the filter.
+     * @return ref id -> display name
+     */
+    public Map<String, String> listRefs(Pattern filter) throws Exception {
+        return listRefs(filter, REF_FILTER_TIMEOUT_MS);
+    }
+
+    /** @throws RefFilterException if matching the filter takes longer than timeoutMs in total */
+    Map<String, String> listRefs(Pattern filter, long timeoutMs) throws Exception {
+        List<Ref> all = new ArrayList<>();
+        for (String kind : new String[]{"branches", "tags"}) {
+            RefPage page = getJson(basicUrl + "/" + kind + "?orderBy=MODIFICATION&limit=" + REFS_LIMIT, RefPage.class);
+            if (page != null && page.values != null) {
+                all.addAll(page.values);
+            }
+        }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        Map<String, String> refs = new LinkedHashMap<>();
+        for (Ref ref : all) {
+            // an empty id is a ref without one (the DTO default)
+            if (ref != null && ref.id != null && !ref.id.isEmpty() && matches(filter, ref.id, deadline, timeoutMs)) {
+                refs.put(ref.id, ref.displayId == null || ref.displayId.isEmpty() ? ref.id : ref.displayId);
+            }
+        }
+        return refs;
+    }
+
+    private static boolean matches(Pattern filter, String id, long deadline, long timeoutMs) {
+        try {
+            return filter.matcher(new TimeLimitedText(id, deadline, timeoutMs)).matches();
+        } catch (StackOverflowError e) {
+            // a pattern such as (a|b)* recurses once per character of a long ref name. That ref is left out, so that
+            // one ref pushed by someone else cannot take the drop-down away from everybody
+            LOG.warn("Ref Filter {} overflows the stack on a ref name of {} characters, the ref is not listed", filter.pattern(), id.length());
+            return false;
+        }
+    }
+
+    /**
+     * True if the configured path is a directory.
+     */
+    public boolean isDirectory() throws Exception {
+        TypeResponse response = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8") + "&type=true", TypeResponse.class);
+        return response != null && "DIRECTORY".equalsIgnoreCase(response.type);
+    }
+
+    /**
+     * Markdown files directly in the configured directory (no subdirectories), README first, then by name.
+     * @return file names, not paths
+     */
+    public List<String> listMarkdownFiles() throws Exception {
+        List<BrowseEntry> entries = new ArrayList<>();
+        int start = 0;
+        for (int i = 0; i < LIST_PAGES_LIMIT; i++) {
+            BrowsePage page = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8")
+                    + "&start=" + start + "&limit=" + LIST_PAGE_SIZE, BrowsePage.class);
+            if (page == null || page.children == null || page.children.values == null) {
+                break;
+            }
+            entries.addAll(page.children.values);
+            if (page.children.isLastPage || page.children.nextPageStart <= start) {
+                break;
+            }
+            start = page.children.nextPageStart;
+        }
+        return markdownNames(entries);
+    }
+
+    static List<String> markdownNames(List<BrowseEntry> entries) {
+        List<String> names = new ArrayList<>();
+        for (BrowseEntry entry : entries) {
+            if (entry != null && "FILE".equals(entry.type) && entry.path != null && entry.path.name != null) {
+                String lower = entry.path.name.toLowerCase(Locale.ROOT);
+                if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
+                    names.add(entry.path.name);
                 }
             }
+        }
+        names.sort(Comparator.comparing((String name) -> !name.toLowerCase(Locale.ROOT).startsWith("readme."))
+                .thenComparing(String.CASE_INSENSITIVE_ORDER));
+        return names;
+    }
+
+    private String browseUrl() throws Exception {
+        return basicUrl + "/browse" + new URI(null, null, path.startsWith("/") ? path : "/" + path, null).toASCIIString();
+    }
+
+    private HttpsURLConnection open(String url) throws IOException {
+        HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
+        connection.setRequestProperty("Authorization", basicAuth);
+        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(READ_TIMEOUT_MS);
+        return connection;
+    }
+
+    /**
+     * Connection with a 2xx answer. Any other answer becomes an exception carrying what the server said,
+     * whatever the error body looks like (Bitbucket JSON, a proxy's html page, nothing).
+     */
+    private HttpsURLConnection request(String url) throws Exception {
+        HttpsURLConnection connection = open(url);
+        int responseCode = connection.getResponseCode();
+        if (responseCode / 100 == 2) {
+            return connection;
+        }
+        StringBuilder text = new StringBuilder("HTTP " + responseCode);
+        InputStream errorStream = connection.getErrorStream();
+        if (errorStream != null) {
+            try (BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(errorStream, StandardCharsets.UTF_8))) {
+                ErrorResponse errorResponse = GSON.fromJson(bufferedReader, ErrorResponse.class);
+                if (errorResponse != null && errorResponse.errors != null) {
+                    for (GitMarkdownFetcher.Error error : errorResponse.errors) {
+                        text.append(": ").append(error.message);
+                    }
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // non-JSON error body, the status code is enough
+            }
+        }
+        throw new GitMarkdownFetcherException(text.toString());
+    }
+
+    private <T> T getJson(String url, Class<T> type) throws Exception {
+        try (BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(request(url).getInputStream(), StandardCharsets.UTF_8))) {
+            return GSON.fromJson(bufferedReader, type);
         }
     }
 
     private byte[] download(String urlPath) throws Exception {
-        CookieHandler.setDefault(new CookieManager(null, CookiePolicy.ACCEPT_ALL));
-        HttpsURLConnection httpsURLConnection = (HttpsURLConnection) new URL(basicUrl + "/raw" + urlPath).openConnection();
-        httpsURLConnection.setRequestProperty("Authorization", basicAuth);
-        boolean isError = httpsURLConnection.getResponseCode() / 100 != 2;
-        if (isError) {
-            try (BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpsURLConnection.getErrorStream(), StandardCharsets.UTF_8))) {
-                StringBuilder text = new StringBuilder("**Errors**\n");
-                for (GitMarkdownFetcher.Error error : GSON.fromJson(bufferedReader, GitMarkdownFetcher.ErrorResponse.class).errors) {
-                    text.append("* ").append(error.message).append('\n');
-                }
-                throw new GitMarkdownFetcherException(text.toString());
-            }
-        } else {
-            try (InputStream inputStream = httpsURLConnection.getInputStream()) {
-                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-                int count;
-                byte[] data = new byte[8192];
-                while ((count = inputStream.read(data, 0, data.length)) != -1) {
-                    buffer.write(data, 0, count);
-                }
-                buffer.flush();
-                return buffer.toByteArray();
-            }
+        HttpsURLConnection connection = request(basicUrl + "/raw" + urlPath);
+        try (InputStream inputStream = connection.getInputStream()) {
+            return UrlText.readCapped(inputStream, connection.getContentLengthLong());
         }
     }
 
@@ -116,69 +300,89 @@ public class GitMarkdownFetcher implements IMarkdownFetcher {
             path = "/" + path;
         }
 
-        String asciiPath = new URI(null, null, path, null).toASCIIString()
+        return download(new URI(null, null, path, null).toASCIIString()
                 + "?at="
-                + URLEncoder.encode(revision, "UTF-8");
-
-        checkType(asciiPath);
-
-        return download(asciiPath);
+                + URLEncoder.encode(revision, "UTF-8"));
     }
-    
+
     @Override
     public String fetch() {
         String markdown;
         try {
             String fileText = new String(get(path, revision), StandardCharsets.UTF_8);
-
             String imageBasicPath = path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : "";
-            StringBuilder markdownBuilder = new StringBuilder();
-            Matcher matcher = REPLACE_PATTERN.matcher(fileText);
-
-            int cursor = 0;
-            while (matcher.find(cursor)) {
-                markdownBuilder.append(fileText, cursor, matcher.start(IMAGE_PATH_GROUP));
-                String imageRelativePath = matcher.group(IMAGE_PATH_GROUP).replace('\\', '/');
-                int imageRelativePathLength = imageRelativePath.length();
-                if (imageRelativePathLength > 4 && ".png".equalsIgnoreCase(imageRelativePath.substring(imageRelativePathLength - 4))) {
-                    String imagePath = imageBasicPath + (imageRelativePath.startsWith("/") ? imageRelativePath : "/" + imageRelativePath);
-                    try {
-                        String imageData = printBase64Binary(get(imagePath, revision));
-                        markdownBuilder.append("data:image/png;base64,").append(imageData);
-                    } catch (Exception e) {
-                        markdownBuilder.append(matcher.group(IMAGE_PATH_GROUP));
-                    }
-                } else {
-                    markdownBuilder.append(matcher.group(IMAGE_PATH_GROUP));
-                }
-                cursor = matcher.end(IMAGE_PATH_GROUP);
-            }
-
-            markdownBuilder.append(fileText.substring(cursor));
-            markdown = markdownBuilder.toString();
-        } catch (GitMarkdownFetcherException bfde) {
-            markdown = bfde.getMessage();
+            markdown = inlineImages(fileText, imageBasicPath, imagePath -> get(imagePath, revision));
+        } catch (GitMarkdownFetcherException | UrlText.TooLargeException bfde) {
+            markdown = HtmlUtil.htmlEncode(bfde.getMessage());
         } catch (MalformedURLException mue) {
-            markdown = "**Invalid URL.**\n" + mue.getMessage();
+            markdown = "**Invalid URL.**\n" + HtmlUtil.htmlEncode(String.valueOf(mue.getMessage()));
         } catch (ClassCastException cce) {
             markdown = "**Unsupported protocol. Use HTTPS.**";
-        } catch (IndexOutOfBoundsException iaobe) {
-            markdown = "**Resource is too large.**";
         } catch (Exception e) {
-            markdown = "**Exception**\n" + e.getMessage() + "\n```\n" + getStackTrace(e) + "\n```";
+            // the page shows what went wrong, the details go to the log
+            LOG.warn("Cannot fetch {} at {}", path, revision, e);
+            markdown = "**Exception**\n" + HtmlUtil.htmlEncode(e.toString());
         }
-        
+
         return markdown;
     }
 
-    private static String getStackTrace(Exception e) {
-        try {
-            StringWriter stringWriter = new StringWriter();
-            PrintWriter printWriter = new PrintWriter(stringWriter);
-            e.printStackTrace(printWriter);
-            return stringWriter.toString();
-        } catch (Exception e2) {
-            return "getStackTrace exception: " + e2.getMessage();
+    interface ImageSource {
+        byte[] get(String path) throws Exception;
+    }
+
+    /**
+     * Replaces the relative path of every image with its base64 data. An image that cannot be loaded keeps its path.
+     * Each image is loaded once however often it is used, and once {@link #IMAGES_BYTES_LIMIT} bytes of images are in
+     * the text the remaining ones keep their path, so the size of the result does not depend on the markdown.
+     * @param imageBasicPath directory of the markdown file, relative image paths start there
+     */
+    static String inlineImages(String fileText, String imageBasicPath, ImageSource images) {
+        StringBuilder markdownBuilder = new StringBuilder();
+        Matcher matcher = IMAGE_PATTERN.matcher(fileText);
+        Map<String, byte[]> loaded = new HashMap<>(); // image path -> content, null if it cannot be loaded
+        long inlinedBytes = 0;
+
+        int cursor = 0;
+        while (matcher.find(cursor)) {
+            markdownBuilder.append(fileText, cursor, matcher.start(IMAGE_PATH_GROUP));
+            String rawPath = matcher.group(IMAGE_PATH_GROUP);
+            String relativePath = rawPath.replace('\\', '/');
+            String mimeType = NOT_RELATIVE.matcher(relativePath).find() ? null : IMAGE_TYPES.get(extension(relativePath));
+            String replacement = rawPath;
+            if (mimeType != null) {
+                String imagePath = imageBasicPath + (relativePath.startsWith("/") ? relativePath : "/" + relativePath);
+                if (!loaded.containsKey(imagePath)) {
+                    byte[] image = null;
+                    if (inlinedBytes < IMAGES_BYTES_LIMIT) {
+                        try {
+                            image = images.get(imagePath);
+                            if (image != null && inlinedBytes + image.length > IMAGES_BYTES_LIMIT) {
+                                // does not fit: nothing more is loaded, and the image is not kept in memory
+                                inlinedBytes = IMAGES_BYTES_LIMIT;
+                                image = null;
+                            }
+                        } catch (Exception e) {
+                            // keeps the path: the rest of the page is still worth showing
+                            LOG.debug("Image {} not inlined", relativePath, e);
+                        }
+                    }
+                    loaded.put(imagePath, image);
+                }
+                byte[] image = loaded.get(imagePath);
+                if (image != null && inlinedBytes + image.length <= IMAGES_BYTES_LIMIT) {
+                    inlinedBytes += image.length;
+                    replacement = "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(image);
+                }
+            }
+            markdownBuilder.append(replacement);
+            cursor = matcher.end(IMAGE_PATH_GROUP);
         }
+        return markdownBuilder.append(fileText.substring(cursor)).toString();
+    }
+
+    private static String extension(String path) {
+        int dot = path.lastIndexOf('.');
+        return dot < 0 ? "" : path.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 }
