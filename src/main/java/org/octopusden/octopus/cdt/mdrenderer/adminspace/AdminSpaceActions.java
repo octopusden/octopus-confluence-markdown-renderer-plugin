@@ -36,6 +36,13 @@ public class AdminSpaceActions extends SpaceAdminAction {
     private String editedSrcName;
     private String editedFormName;
     private SourceProperties editedSrcProperties;
+    // a refused "add" leaves the add form open with what was typed (plain values: the password is never among them)
+    private boolean addFormOpen;
+    private String addFormName;
+    private String addFormType;
+    private String addFormUrl;
+    private String addFormUser;
+    private boolean addFormRawHtml;
 
 
     @Inject
@@ -97,19 +104,30 @@ public class AdminSpaceActions extends SpaceAdminAction {
         return INPUT;
     }
 
-    /** A failed save of an edited source leaves its row open with what was typed, instead of throwing the changes away. */
+    /** A refused save leaves the form open (the edited row, or the add form) with what was typed, instead of throwing it away. */
     private void keepEditing(HttpServletRequest request) {
         String replacedName = request.getParameter("replacedName");
-        if (StringUtils.isBlank(replacedName) || !savedSources.containsKey(replacedName)) {
-            return;
-        }
+        boolean editing = !StringUtils.isBlank(replacedName) && savedSources.containsKey(replacedName);
         SourceType type = SourceType.getFromDisplayName(request.getParameter("newSourceType"));
-        editedSrcName = replacedName;
-        editedFormName = StringUtils.defaultString(request.getParameter("newSourceName"));
+        if (type == null) {
+            type = editing ? savedSources.get(replacedName).getSourceType() : configurableSourcesTypes[0];
+        }
+        String name = StringUtils.defaultString(request.getParameter("newSourceName"));
         // the password is never sent back to the browser, so the field stays empty
-        editedSrcProperties = new SourceProperties(type == null ? savedSources.get(replacedName).getSourceType() : type,
-                request.getParameter("newSourceUrl"), request.getParameter("newSourceUser"), null,
+        SourceProperties typed = new SourceProperties(type, request.getParameter("newSourceUrl"), request.getParameter("newSourceUser"), null,
                 request.getParameter("newSourceAllowRawHtml") != null);
+        if (editing) {
+            editedSrcName = replacedName;
+            editedFormName = name;
+            editedSrcProperties = typed;
+        } else {
+            addFormOpen = true;
+            addFormName = name;
+            addFormType = type.getDisplayName();
+            addFormUrl = typed.getSourceUrl();
+            addFormUser = typed.getSourceUsername();
+            addFormRawHtml = typed.isAllowRawHtml();
+        }
     }
 
     private void addSource(HttpServletRequest request) {

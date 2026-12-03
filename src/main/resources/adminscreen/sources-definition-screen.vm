@@ -17,7 +17,6 @@
             --mdr-accent-hover: var(--ds-background-brand-bold-hovered, #0747a6);
             --mdr-focus: var(--ds-border-focused, #4c9aff);
             --mdr-danger: var(--ds-text-danger, #bf2600);
-            max-width: 1120px;
             padding: 8px 0 40px;
             color: var(--mdr-text);
         }
@@ -26,7 +25,7 @@
         .mdr-lead { margin: 0 0 20px; color: var(--mdr-muted); }
         .mdr-card {
             margin: 0 0 20px;
-            padding: 20px 24px;
+            padding: 20px;
             background: var(--mdr-surface);
             border: 1px solid var(--mdr-border);
             border-radius: 8px;
@@ -34,7 +33,8 @@
         }
         .mdr-card h3 { margin: 0 0 2px; font-size: 16px; font-weight: 600; }
         .mdr-hint { margin: 0; color: var(--mdr-muted); font-size: 12px; line-height: 1.5; }
-        .mdr-card-head { margin-bottom: 12px; }
+        .mdr-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+        .mdr [hidden] { display: none !important; }
 
         .mdr-msg { margin: 0 0 16px; padding: 12px 16px; border-radius: 4px; border-left: 4px solid; font-weight: 500; }
         .mdr-msg:empty { display: none; }
@@ -42,10 +42,10 @@
 
         .mdr-table-wrap { overflow-x: auto; }
         /* fixed column widths: the table must not jump when a row turns into the edit form */
-        .mdr-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 860px; }
+        .mdr-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 900px; }
         .mdr-table td { overflow-wrap: anywhere; }
         .mdr-table th {
-            padding: 8px 12px;
+            padding: 8px 10px;
             text-align: left;
             color: var(--mdr-muted);
             font-size: 11px;
@@ -55,7 +55,7 @@
             border-bottom: 2px solid var(--mdr-border);
             white-space: nowrap;
         }
-        .mdr-table td { padding: 10px 12px; vertical-align: middle; border-bottom: 1px solid var(--mdr-border); }
+        .mdr-table td { padding: 10px; vertical-align: middle; border-bottom: 1px solid var(--mdr-border); }
         .mdr-table tbody tr:hover td { background: var(--mdr-hover); }
         .mdr-table tbody tr:last-child td { border-bottom: 0; }
         .mdr-name { font-weight: 600; }
@@ -104,8 +104,15 @@
         .mdr-icon-btn:disabled { opacity: 0.4; cursor: default; }
         .mdr-icon-btn:focus-visible, .mdr-btn:focus-visible { outline: 2px solid var(--mdr-focus); outline-offset: 1px; }
 
-        .mdr-row-edit td { background: var(--ds-background-selected, #f2f7ff) !important; }
-        .mdr-row-edit td:first-child { box-shadow: inset 3px 0 0 var(--mdr-accent); }
+        /* the row being edited stays as the header of the form that opens under it */
+        .mdr-table tbody tr.mdr-row-current td { background: var(--ds-background-selected, #f2f7ff); border-bottom-color: transparent; }
+        .mdr-table tbody tr.mdr-row-current td:first-child { box-shadow: inset 3px 0 0 var(--mdr-accent); }
+        .mdr-table tbody tr.mdr-row-open td { padding: 0; background: var(--ds-background-selected, #f2f7ff); box-shadow: inset 3px 0 0 var(--mdr-accent); }
+        .mdr-table tbody tr.mdr-row-open:hover td { background: var(--ds-background-selected, #f2f7ff); }
+        .mdr-expand { overflow-wrap: normal !important; }
+        .mdr-panel { margin: 0 0 20px; padding: 16px 24px 24px; background: var(--mdr-surface); border: 1px solid var(--mdr-border); border-radius: 6px; }
+        .mdr-table .mdr-panel { margin: 4px 16px 16px; }
+        .mdr-panel-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 
         .mdr-input, .mdr-select {
             width: 100%;
@@ -118,19 +125,21 @@
             font: inherit;
             transition: border-color 0.1s, background 0.1s;
         }
-        .mdr-row-edit .mdr-input, .mdr-row-edit .mdr-select { height: 32px; background: var(--mdr-surface); }
         .mdr-input:hover, .mdr-select:hover { background: var(--mdr-hover); }
         .mdr-input:focus, .mdr-select:focus { outline: 0; border-color: var(--mdr-focus); background: var(--mdr-surface); }
         .mdr-input::placeholder { color: var(--mdr-muted); }
         .mdr-check { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--mdr-accent); }
 
-        .mdr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px 20px; margin-top: 12px; }
+        .mdr-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px 20px; margin-top: 12px; }
+        .mdr-span-2 { grid-column: span 2; } .mdr-span-3 { grid-column: span 3; } .mdr-span-6 { grid-column: span 6; }
+        .mdr-span-7 { grid-column: span 7; } .mdr-span-12 { grid-column: span 12; }
+        @media (max-width: 1000px) { .mdr-span-2, .mdr-span-3, .mdr-span-6, .mdr-span-7 { grid-column: span 12; } }
         .mdr-field label { display: block; margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--mdr-muted); }
         .mdr-field .mdr-hint { margin-top: 4px; }
-        .mdr-field-wide { grid-column: 1 / -1; }
         .mdr-checkline { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; background: var(--mdr-sunken); border: 1px solid var(--mdr-border); border-radius: 4px; }
         .mdr-checkline label { margin: 0; font-size: 14px; font-weight: 600; color: var(--mdr-text); cursor: pointer; }
-        .mdr-form-actions { margin-top: 20px; }
+        .mdr-form-actions { display: flex; gap: 8px; margin-top: 20px; }
+        a.mdr-btn { text-decoration: none; }
 
         .mdr-btn {
             display: inline-flex;
@@ -160,24 +169,93 @@
         .mdr-plain { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
         .mdr-plain .mdr-hint { margin-top: 6px; max-width: 640px; }
     </style>
-    #macro(fName $mode)<input type="text" id="newSourceName" name="newSourceName" class="mdr-input" autocomplete="off" oninput="checkExisting()" #if($mode == "edit") form="mdr-edit-form" value="$action.html($editedFormName)" autofocus #end/>#end
-    #macro(fType $mode)<select id="newSourceType" name="newSourceType" class="mdr-select" onchange="checkEnableSave()" #if($mode == "edit") form="mdr-edit-form" #end>
+    #macro(fName $mode)<input type="text" id="newSourceName" name="newSourceName" class="mdr-input" autocomplete="off" oninput="checkExisting()" value="$action.html($vName)" #if($mode == "edit") autofocus #end/>#end
+    #macro(fType $mode)<select id="newSourceType" name="newSourceType" class="mdr-select" onchange="checkEnableSave()">
         #foreach($type in $configurableSourcesTypes)
-            #if($mode == "edit" && $editedSrcProperties.getSourceType() == $type)
+            #if("$vType" == "$type.getDisplayName()")
                 <option selected="selected">$type.getDisplayName()</option>
             #else
                 <option>$type.getDisplayName()</option>
             #end
         #end
     </select>#end
-    #macro(fUrl $mode)<input type="text" id="newSourceUrl" name="newSourceUrl" class="mdr-input" autocomplete="off" placeholder="https://" oninput="checkEnableSave()" #if($mode == "edit") form="mdr-edit-form" value="$action.html($editedSrcProperties.getSourceUrl())" #end/>#end
-    #macro(fUser $mode)<input type="text" id="newSourceUser" name="newSourceUser" class="mdr-input" autocomplete="off" oninput="checkEnableSave()" #if($mode == "edit") form="mdr-edit-form" value="$action.html($editedSrcProperties.getSourceUsername())" #end/>#end
-    #macro(fPwd $mode)<input type="password" id="newSourcePwd" name="newSourcePwd" class="mdr-input" oninput="checkEnableSave()" autocomplete="new-password" #if($mode == "edit") form="mdr-edit-form" placeholder="unchanged" title="Leave empty to keep the saved password (not possible when the URL is changed)" #end/>#end
-    #macro(fRaw $mode)<input type="checkbox" id="newSourceAllowRawHtml" name="newSourceAllowRawHtml" class="mdr-check" #if($mode == "edit") form="mdr-edit-form" title="Allow raw HTML for this source" #end #if($mode == "edit" && "$editedSrcProperties.allowRawHtml" == "true") checked #end/>#end
-    #macro(fHidden $mode)
-        <input type="hidden" name="rqAction" value="add"/>
-        <input type="hidden" name="atl_token" value="$atlToken"/>
-        <input type="hidden" id="replacedName" name="replacedName" #if($mode == "edit") value="$action.html($editedSrcName)" #end/>
+    #macro(fUrl $mode)<input type="text" id="newSourceUrl" name="newSourceUrl" class="mdr-input" autocomplete="off" placeholder="https://" oninput="checkEnableSave()" value="$action.html($vUrl)"/>#end
+    #macro(fUser $mode)<input type="text" id="newSourceUser" name="newSourceUser" class="mdr-input" autocomplete="off" oninput="checkEnableSave()" value="$action.html($vUser)"/>#end
+    #macro(fPwd $mode)<input type="password" id="newSourcePwd" name="newSourcePwd" class="mdr-input" oninput="checkEnableSave()" autocomplete="new-password" #if($mode == "edit") placeholder="unchanged" #end/>#end
+    #macro(fRaw $mode)<input type="checkbox" id="newSourceAllowRawHtml" name="newSourceAllowRawHtml" class="mdr-check" #if("$vRaw" == "true") checked #end/>#end
+    ## One form for adding a source and for editing one (the row opens into it). Its fields come from the $v... values below.
+    ## Everything is text: Confluence boxes what a method returns, and #if sees a boxed false as true.
+    #macro(sourceForm $mode)
+        #set($vName = "")
+        #set($vType = "")
+        #set($vUrl = "")
+        #set($vUser = "")
+        #set($vRaw = "false")
+        #if($mode == "edit")
+            #set($vName = "$editedFormName")
+            #set($vType = "$editedSrcProperties.getSourceType().getDisplayName()")
+            #set($vUrl = "$editedSrcProperties.getSourceUrl()")
+            #set($vUser = "$editedSrcProperties.getSourceUsername()")
+            #set($vRaw = "$editedSrcProperties.allowRawHtml")
+        #elseif("$addFormOpen" == "true")
+            #set($vName = "$addFormName")
+            #set($vType = "$addFormType")
+            #set($vUrl = "$addFormUrl")
+            #set($vUser = "$addFormUser")
+            #set($vRaw = "$addFormRawHtml")
+        #end
+        <form action="?key=${spaceKey}" method="post" class="mdr-form">
+            <input type="hidden" name="rqAction" value="add"/>
+            <input type="hidden" name="atl_token" value="$atlToken"/>
+            <input type="hidden" id="replacedName" name="replacedName" #if($mode == "edit") value="$action.html($editedSrcName)" #end/>
+            <div class="mdr-grid">
+                <div class="mdr-field mdr-span-3">
+                    <label for="newSourceName">Name</label>
+                    #fName($mode)
+                    <p class="mdr-hint">Must be unique.</p>
+                </div>
+                <div class="mdr-field mdr-span-2">
+                    <label for="newSourceType">Type</label>
+                    #fType($mode)
+                </div>
+                <div class="mdr-field mdr-span-7">
+                    <label for="newSourceUrl">URL</label>
+                    #fUrl($mode)
+                    <p class="mdr-hint">Base address of the repository server, for example https://bitbucket.example.com</p>
+                </div>
+                <div class="mdr-field mdr-span-6">
+                    <label for="newSourceUser">User</label>
+                    #fUser($mode)
+                    <p class="mdr-hint">Use a technical user rather than a personal one.</p>
+                </div>
+                <div class="mdr-field mdr-span-6">
+                    <label for="newSourcePwd">Password</label>
+                    #fPwd($mode)
+                    #if($mode == "edit")
+                        <p class="mdr-hint">Leave empty to keep the saved password. It cannot be kept when the URL is changed.</p>
+                    #else
+                        <p class="mdr-hint">It is never shown again.</p>
+                    #end
+                </div>
+                <div class="mdr-field mdr-span-12">
+                    <div class="mdr-checkline">
+                        #fRaw($mode)
+                        <div>
+                            <label for="newSourceAllowRawHtml">Allow raw HTML</label>
+                            <p class="mdr-hint">Render the HTML written in the markdown of this source. It runs as script in the session of everyone who opens the page, so tick it only if you trust everyone who can change that markdown. Unticked, HTML is shown as text.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="mdr-form-actions">
+                <button type="submit" id="save" name="save" value="Save" class="mdr-btn mdr-btn-primary" disabled>#if($mode == "edit")Save changes#{else}Add source#end</button>
+                #if($mode == "edit")
+                    <a href="?key=${spaceKey}" id="cancelEdit" class="mdr-btn">Cancel</a>
+                #else
+                    <button type="button" id="cancelAdd" class="mdr-btn" onclick="closeAddForm()">Cancel</button>
+                #end
+            </div>
+        </form>
     #end
 
     <div class="mdr">
@@ -191,14 +269,25 @@
 
         <section class="mdr-card">
             <div class="mdr-card-head">
-                <h3>Sources</h3>
-                <p class="mdr-hint">What users pick in the macro's "Source Name" field.</p>
+                <div>
+                    <h3>Sources</h3>
+                    <p class="mdr-hint">What users pick in the macro's "Source Name" field.</p>
+                </div>
+                <button type="button" id="mdr-add-toggle" class="mdr-btn mdr-btn-primary" aria-controls="mdr-add" aria-expanded="#if("$addFormOpen" == "true")true#{else}false#end" onclick="toggleAddForm()" #if($editedSrcName) disabled title="Finish editing the source first" #end>+ Add source</button>
             </div>
+
+            <div id="mdr-add" class="mdr-panel mdr-panel-add" #if("$addFormOpen" != "true") hidden #end>
+                <h4 class="mdr-panel-title">Add a source</h4>
+                #if(!$editedSrcName)
+                    #sourceForm("add")
+                #end
+            </div>
+
             <div class="mdr-table-wrap">
                 <table class="mdr-table">
                     <colgroup>
-                        <col style="width: 17%"/><col style="width: 9%"/><col style="width: 29%"/><col style="width: 16%"/>
-                        <col style="width: 12%"/><col style="width: 9%"/><col style="width: 8%"/>
+                        <col style="width: 16%"/><col style="width: 6%"/><col style="width: 40%"/><col style="width: 22%"/>
+                        <col style="width: 8%"/><col style="width: 8%"/>
                     </colgroup>
                     <thead>
                         <tr>
@@ -206,41 +295,30 @@
                             <th>Type</th>
                             <th>URL</th>
                             <th>User</th>
-                            <th>Password</th>
                             <th class="mdr-center" title="Whether HTML written in the markdown is shown as text (escaped) or rendered (allowed)">Raw HTML</th>
                             <th></th>
                         </tr>
                     </thead>
                     <tbody>
                     #if("$savedSources.size()" == "0")
-                        <tr><td colspan="7" class="mdr-empty">No sources yet. Add the first one below.</td></tr>
+                        <tr><td colspan="6" class="mdr-empty">No sources yet. Use "Add source" to create the first one.</td></tr>
                     #end
                     #foreach($source in $savedSources.entrySet())
                         #if("PLAIN_URL" != $source.value.getSourceType())
                             #if($editedSrcName && $editedSrcName == $source.key)
-                            ## the row of the source being edited turns into the form, where it is
-                            <tr class="mdr-row-edit">
-                                <td>#fName("edit")</td>
-                                <td>#fType("edit")</td>
-                                <td>#fUrl("edit")</td>
-                                <td>#fUser("edit")</td>
-                                <td>#fPwd("edit")</td>
-                                <td class="mdr-center">#fRaw("edit")</td>
-                                <td class="mdr-actions-cell">
-                                    <button type="submit" form="mdr-edit-form" id="save" name="save" value="Save" class="mdr-icon-btn" title="Save" disabled><svg viewBox="0 0 448 512"><path d="M64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V173.3c0-17-6.7-33.3-18.7-45.3L352 50.7C340 38.7 323.7 32 306.7 32H64zm0 96c0-17.7 14.3-32 32-32H288c17.7 0 32 14.3 32 32v64c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V128zM224 288a64 64 0 1 1 0 128 64 64 0 1 1 0-128z" fill="currentColor" fill-rule="evenodd"/></svg></button>
-                                    <a href="?key=${spaceKey}" id="cancelEdit" class="mdr-icon-btn" title="Cancel"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg></a>
-                                </td>
-                            </tr>
+                                #set($rowClass = "mdr-row-current")
                             #else
-                            <tr>
+                                #set($rowClass = "")
+                            #end
+                            <tr class="$rowClass">
                                 <td class="existingName mdr-name">$action.html($source.key)</td>
                                 <td>#if("$source.value.getSourceType().getDisplayName()" == "Git")<span class="mdr-badge mdr-badge-git">Git</span>#else<span class="mdr-badge mdr-badge-svn">$source.value.getSourceType().getDisplayName()</span>#end</td>
                                 <td class="mdr-url">$action.html($source.value.getSourceUrl())</td>
                                 <td>$action.html($source.value.getSourceUsername())</td>
-                                <td class="mdr-muted">&bull;&bull;&bull;&bull;&bull;&bull;</td>
                                 ## Confluence boxes what a method returns, and #if sees a boxed false as true: the flag is compared as text
                                 <td class="mdr-center">#if("$source.value.allowRawHtml" == "true")<span class="mdr-badge mdr-badge-warn" title="HTML in this source's markdown is rendered and runs as script for everyone who opens the page">Allowed</span>#else<span class="mdr-badge mdr-badge-ok" title="HTML in this source's markdown is shown as text">Escaped</span>#end</td>
                                 <td class="mdr-actions-cell">
+                                    #if($rowClass == "")
                                     <form action="?key=${spaceKey}" method="post">
                                         <input type="hidden" name="rqAction" value="edit"/>
                                         <input type="hidden" name="atl_token" value="$atlToken"/>
@@ -253,6 +331,17 @@
                                         <input type="hidden" name="pickedKey" value="$action.html($source.key)"/>
                                         <button type="submit" name="delete" class="mdr-icon-btn mdr-danger" title="Delete"><svg viewBox="0 0 24 24"><path d="M5 5a1 1 0 00-1 1v1h16V6a1 1 0 00-1-1H5zm11.15 15H7.845a1 1 0 01-.986-.835L5 8h14l-1.864 11.166a.999.999 0 01-.986.834M9 4.5a.5.5 0 01.491-.5h5.018a.5.5 0 01.491.5V5H9v-.5z" fill="currentColor" fill-rule="evenodd"></path></svg></button>
                                     </form>
+                                    #end
+                                </td>
+                            </tr>
+                            #if($rowClass != "")
+                            ## the row opens into the same form as "Add a source"
+                            <tr class="mdr-row-open">
+                                <td colspan="6" class="mdr-expand">
+                                    <div class="mdr-panel">
+                                        <h4 class="mdr-panel-title">Edit source</h4>
+                                        #sourceForm("edit")
+                                    </div>
                                 </td>
                             </tr>
                             #end
@@ -260,7 +349,7 @@
                             <tr id="plainUrlRow">
                                 <td class="mdr-name">$action.html($source.key)</td>
                                 <td><span class="mdr-badge">Plain URL</span></td>
-                                <td colspan="4" class="mdr-muted">The address and its credentials are typed into the macro itself</td>
+                                <td colspan="3" class="mdr-muted">The address and its credentials are typed into the macro itself</td>
                                 <td></td>
                             </tr>
                         #end
@@ -270,54 +359,6 @@
             </div>
             <p class="mdr-hint" style="margin-top: 12px;"><strong>Raw HTML:</strong> <em>escaped</em> (the default) shows the HTML tags of the markdown as text. <em>Allowed</em> renders them, and they then run as script in the session of everyone who opens the page: allow it only for a source whose markdown is changed by people you trust.</p>
         </section>
-
-        #if(!$editedSrcName)
-        <section class="mdr-card">
-            <div class="mdr-card-head">
-                <h3>Add a source</h3>
-                <p class="mdr-hint">Use a technical user rather than a personal one. The password is never shown again.</p>
-            </div>
-            <form action="?key=${spaceKey}" method="post">
-                #fHidden("add")
-                <div class="mdr-grid">
-                    <div class="mdr-field">
-                        <label for="newSourceName">Name</label>
-                        #fName("add")
-                        <p class="mdr-hint">Must be unique.</p>
-                    </div>
-                    <div class="mdr-field">
-                        <label for="newSourceType">Type</label>
-                        #fType("add")
-                    </div>
-                    <div class="mdr-field mdr-field-wide">
-                        <label for="newSourceUrl">URL</label>
-                        #fUrl("add")
-                        <p class="mdr-hint">Base address of the repository server, for example https://bitbucket.example.com</p>
-                    </div>
-                    <div class="mdr-field">
-                        <label for="newSourceUser">User</label>
-                        #fUser("add")
-                    </div>
-                    <div class="mdr-field">
-                        <label for="newSourcePwd">Password</label>
-                        #fPwd("add")
-                    </div>
-                    <div class="mdr-field mdr-field-wide">
-                        <div class="mdr-checkline">
-                            #fRaw("add")
-                            <div>
-                                <label for="newSourceAllowRawHtml">Allow raw HTML</label>
-                                <p class="mdr-hint">Render the HTML written in the markdown of this source. It runs as script in the session of everyone who opens the page, so tick it only if you trust everyone who can change that markdown. Unticked, HTML is shown as text.</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="mdr-form-actions">
-                    <button type="submit" id="save" name="save" value="Save" class="mdr-btn mdr-btn-primary" title="Fill all fields to enable" disabled>Add source</button>
-                </div>
-            </form>
-        </section>
-        #end
 
         <section class="mdr-card">
             <form action="?key=${spaceKey}" method="post" class="mdr-plain" onsubmit="submitAllowPlainUrl()">
@@ -335,16 +376,35 @@
                 <button type="submit" id="savePlainUrlChoice" name="savePlainUrlChoice" class="mdr-btn" disabled>Save</button>
             </form>
         </section>
-
-        #if($editedSrcName)
-        <form id="mdr-edit-form" action="?key=${spaceKey}" method="post">
-            #fHidden("edit")
-        </form>
-        #end
     </div>
         <script>
             var allowPlainUrlInitialStatus = document.getElementById("allowPlainUrl").checked;
             var isInvalidName = false;
+
+            function openAddForm() {
+                var panel = document.getElementById("mdr-add");
+                panel.hidden = false;
+                document.getElementById("mdr-add-toggle").setAttribute("aria-expanded", "true");
+                document.getElementById("newSourceName").focus();
+                panel.scrollIntoView({behavior: "smooth", block: "nearest"});
+            }
+
+            function closeAddForm() {
+                document.getElementById("mdr-add").hidden = true;
+                document.getElementById("mdr-add-toggle").setAttribute("aria-expanded", "false");
+                document.querySelector("#mdr-add form").reset();
+                document.getElementById("errMsgJs").innerHTML = "";
+                isInvalidName = false;
+                checkEnableSave();
+            }
+
+            function toggleAddForm() {
+                if (document.getElementById("mdr-add").hidden) {
+                    openAddForm();
+                } else {
+                    closeAddForm();
+                }
+            }
 
             function confirmDelete(form) {
                 return window.confirm('Delete the source "' + form.getAttribute("data-name") + '"? Macros that use it will show a message instead of the markdown.');

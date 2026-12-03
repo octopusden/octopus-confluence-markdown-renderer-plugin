@@ -219,11 +219,27 @@ public class AdminSpaceActionsTest {
     }
 
     @Test
-    public void aFailedSaveOfANewSourceOpensNoRow() {
-        send("POST", true, "rqAction", "add", "newSourceName", "new", "newSourceType", "Git",
-                "newSourceUrl", "https://x", "newSourceUser", "u", "newSourcePwd", "");
+    public void aFailedSaveOfANewSourceKeepsTheAddFormOpenWithWhatWasTyped() {
+        send("POST", true, "rqAction", "add", "newSourceName", "new", "newSourceType", "SVN",
+                "newSourceUrl", "https://x", "newSourceUser", "u", "newSourcePwd", "", "newSourceAllowRawHtml", "on");
 
-        assertNull(action.getEditedSrcName());
+        assertNull("no row is opened for editing", action.getEditedSrcName());
+        assertEquals("new", action.getAddFormName());
+        assertTrue(action.isAddFormOpen());
+        assertEquals("SVN", action.getAddFormType());
+        assertEquals("https://x", action.getAddFormUrl());
+        assertEquals("u", action.getAddFormUser());
+        assertTrue(action.isAddFormRawHtml());
+    }
+
+    @Test
+    public void theAddFormStaysClosedWhenNothingWasRefused() {
+        send("POST", true, "rqAction", "add", "newSourceName", "ok", "newSourceType", "Git",
+                "newSourceUrl", "https://x", "newSourceUser", "u", "newSourcePwd", "p");
+
+        assertNull(action.getErrMessage());
+        assertFalse(action.isAddFormOpen());
+        assertNull(action.getAddFormName());
     }
 
     @Test
