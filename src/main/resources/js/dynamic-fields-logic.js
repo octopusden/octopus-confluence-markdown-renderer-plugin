@@ -22,7 +22,9 @@
     
     var sourceTypeLabels = {
         "MarkdownRendererPlugin.mdrenderer-macro.param.projectKey.git.label" : "Project Key",
-        "MarkdownRendererPlugin.mdrenderer-macro.param.projectKey.subversion.label" : "Client Code"
+        "MarkdownRendererPlugin.mdrenderer-macro.param.projectKey.subversion.label" : "Client Code",
+        "MarkdownRendererPlugin.mdrenderer-macro.param.pathToMarkdownFile.git.label" : "Path to Markdown File or Directory",
+        "MarkdownRendererPlugin.mdrenderer-macro.param.pathToMarkdownFile.subversion.label" : "Path to Markdown File"
     };
     
     MarkdownRendererMacro.prototype.fields = {
@@ -43,7 +45,7 @@
                         
                         let nodesToHideInput = [];
                         let nodesDescToChange = ["projectKey", "mainRepository", "pathToMarkdownFile", "branch"];
-                        let nodesLabelsToChange = ["projectKey"];
+                        let nodesLabelsToChange = ["projectKey", "pathToMarkdownFile"];
                         if (gitSourceType === sourceType) {
                             nodesToHideInput = ["svnCountry", "plainUrl", "svnBranchPath"];
                             setDescriptions(nodesDescToChange, "git");

@@ -68,13 +68,13 @@ The parameters take 35% of the width and the preview the other 65%, and the inpu
 | --------------------- | -------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Project Key           | Y        | N/A           | Key of the project (e.g. CDT-PRODUCTS-COMMONINTERFACES, CDT-CLIENTS-OWI\_AUTRFBNK)                                                 |
 | Main Repository       | Y        | N/A           | Repository within project/client folder where markdown file is located (e.g. dialects)                                             |
-| Path to Markdown File | Y        | N/A           | Path from Main Repository to markdown file (e.g. boricah2h/README.md) or to a directory, see [below](#directory-of-markdown-files) |
+| Path to Markdown File or Directory | Y | N/A | Path from Main Repository to markdown file (e.g. boricah2h/README.md) or to a directory, see [below](#directory-of-markdown-files) |
 | Branch                | N        | master        | Branch name or other reference (commit hash, tag)                                                                                  |
 
 
 #### Directory of markdown files
 
-If "Path to Markdown File" points to a directory, every markdown file (`.md`, `.markdown`) directly in it is rendered one after another,
+If "Path to Markdown File or Directory" points to a directory, every markdown file (`.md`, `.markdown`) directly in it is rendered one after another,
 as if each had its own macro, each under a header with its path. `README` comes first, the rest by name. Use `/` for the repository root.
 The ref switcher and Branch work as for a single file: the files are listed on the selected ref.
 
