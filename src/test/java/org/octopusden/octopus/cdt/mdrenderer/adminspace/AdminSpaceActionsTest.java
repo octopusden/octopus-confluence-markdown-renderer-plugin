@@ -192,4 +192,47 @@ public class AdminSpaceActionsTest {
 
         assertNull(stored.get("evil"));
     }
+
+    @Test
+    public void pickingASourceOpensItsOwnRowForEditing() {
+        send("POST", true, "rqAction", "edit", "pickedKey", "git");
+
+        assertEquals("git", action.getEditedSrcName());
+        assertEquals("git", action.getEditedFormName());
+        assertEquals("https://git.example.com", action.getEditedSrcProperties().getSourceUrl());
+        assertTrue("only opened, nothing changed", stored.containsKey("git"));
+    }
+
+    @Test
+    public void aFailedSaveKeepsTheRowOpenWithWhatWasTyped() {
+        send("POST", true, "rqAction", "add", "replacedName", "git", "newSourceName", "renamed", "newSourceType", "Git",
+                "newSourceUrl", "https://evil.example.com", "newSourceUser", "typed", "newSourcePwd", "", "newSourceAllowRawHtml", "on");
+
+        assertEquals("Enter the password again when changing the URL.", action.getErrMessage());
+        assertEquals("the row of the source stays open", "git", action.getEditedSrcName());
+        assertEquals("renamed", action.getEditedFormName());
+        assertEquals("https://evil.example.com", action.getEditedSrcProperties().getSourceUrl());
+        assertEquals("typed", action.getEditedSrcProperties().getSourceUsername());
+        assertTrue(action.getEditedSrcProperties().isAllowRawHtml());
+        assertNull("the password is never sent back", action.getEditedSrcProperties().getSourcePassword());
+        assertEquals("nothing was saved", "https://git.example.com", stored.get("git").getSourceUrl());
+    }
+
+    @Test
+    public void aFailedSaveOfANewSourceOpensNoRow() {
+        send("POST", true, "rqAction", "add", "newSourceName", "new", "newSourceType", "Git",
+                "newSourceUrl", "https://x", "newSourceUser", "u", "newSourcePwd", "");
+
+        assertNull(action.getEditedSrcName());
+    }
+
+    @Test
+    public void aSavedEditClosesTheRow() {
+        send("POST", true, "rqAction", "add", "replacedName", "git", "newSourceName", "git", "newSourceType", "Git",
+                "newSourceUrl", "https://git.example.com", "newSourceUser", "other", "newSourcePwd", "");
+
+        assertNull(action.getErrMessage());
+        assertNull(action.getEditedSrcName());
+        assertEquals("other", stored.get("git").getSourceUsername());
+    }
 }

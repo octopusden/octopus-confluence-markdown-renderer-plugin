@@ -32,7 +32,9 @@ public class AdminSpaceActions extends SpaceAdminAction {
     private String testSave;
     private MarkdownRendererSettings markdownRendererSettings;
     private boolean allowPlainUrl;
+    // the source being edited (its row on the screen turns into the form), what the name field shows, and the other fields
     private String editedSrcName;
+    private String editedFormName;
     private SourceProperties editedSrcProperties;
 
 
@@ -68,6 +70,7 @@ public class AdminSpaceActions extends SpaceAdminAction {
                 String pickedKey = request.getParameter("pickedKey");
                 if (!StringUtils.isBlank(pickedKey) && savedSources.containsKey(pickedKey)) {
                     editedSrcName = pickedKey;
+                    editedFormName = pickedKey;
                     editedSrcProperties = savedSources.get(pickedKey);
                 }
             } else if (!isPost) {
@@ -80,6 +83,9 @@ public class AdminSpaceActions extends SpaceAdminAction {
                 }
             } else if ("add".equals(rqAction)) {
                 addSource(request);
+                if (errMessage != null) {
+                    keepEditing(request);
+                }
             } else if ("savePlainUrlChoice".equals(rqAction)) {
                 allowPlainUrl = Boolean.parseBoolean(request.getParameter("isChecked"));
                 markdownRendererSettings.setAllowPlainUrlParm(allowPlainUrl);
@@ -89,6 +95,21 @@ public class AdminSpaceActions extends SpaceAdminAction {
             }
         }
         return INPUT;
+    }
+
+    /** A failed save of an edited source leaves its row open with what was typed, instead of throwing the changes away. */
+    private void keepEditing(HttpServletRequest request) {
+        String replacedName = request.getParameter("replacedName");
+        if (StringUtils.isBlank(replacedName) || !savedSources.containsKey(replacedName)) {
+            return;
+        }
+        SourceType type = SourceType.getFromDisplayName(request.getParameter("newSourceType"));
+        editedSrcName = replacedName;
+        editedFormName = StringUtils.defaultString(request.getParameter("newSourceName"));
+        // the password is never sent back to the browser, so the field stays empty
+        editedSrcProperties = new SourceProperties(type == null ? savedSources.get(replacedName).getSourceType() : type,
+                request.getParameter("newSourceUrl"), request.getParameter("newSourceUser"), null,
+                request.getParameter("newSourceAllowRawHtml") != null);
     }
 
     private void addSource(HttpServletRequest request) {

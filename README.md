@@ -18,7 +18,7 @@ This list can be reached and amended through the following steps:
 
    ![initialAdminScreen](src/main/resources/images/initialAdminScreen.png)<br/>
     Checking "Allow Plain URL" enables usage of Plain URL source for users, refer to section [Plain URL Parameters](#1) for more information.<br/>
-    "Sources List" presents the table of sources that plugin shall propose to users. From there you can view, add and delete sources.
+    "Sources List" presents the table of sources that plugin shall propose to users. From there you can view, add, edit and delete sources. The pencil turns the source's own row into the edit form (Save or Cancel at its end); if a save is refused, the row stays open with what you typed.
     <br/> Each source has the following parameters:
    - Name -&gt; name of the source, must be unique.
    - Type -&gt; source type either Git, SVN or Plain URL (last one is technical and cannot be directly added by Admin).

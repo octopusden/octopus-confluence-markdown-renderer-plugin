@@ -37,6 +37,9 @@
         .header:hover {
             background-color: white;
         }
+        .editRow {
+            background-color: #f4f7fc;
+        }
         .inputRow:hover {
             background-color: #f2f2f2;
         }
@@ -83,6 +86,28 @@
             color: #c2c2c2;
         }
     </style>
+    #macro(sourceInputCells $mode)
+                    <td><input type="text" id="newSourceName" name="newSourceName" oninput="checkExisting()" #if($mode == "edit") value="$action.html($editedFormName)" autofocus #end/></td>
+                    <td>
+                        <select id="newSourceType" name="newSourceType" onchange="checkEnableSave()">
+                            #foreach($type in $configurableSourcesTypes)
+                                #if($mode == "edit" && $editedSrcProperties.getSourceType() == $type)
+                                    <option selected="selected">$type.getDisplayName()</option>
+                                #else
+                                    <option>$type.getDisplayName()</option>
+                                #end
+                            #end
+                        </select>
+                    </td>
+                    <td><input type="text" id="newSourceUrl" name="newSourceUrl" oninput="checkEnableSave()" #if($mode == "edit") value="$action.html($editedSrcProperties.getSourceUrl())" #end/></td>
+                    <td><input type="text" id="newSourceUser" name="newSourceUser" oninput="checkEnableSave()" #if($mode == "edit") value="$action.html($editedSrcProperties.getSourceUsername())" #end/></td>
+                    <td><input type="password" id="newSourcePwd" name="newSourcePwd" oninput="checkEnableSave()" autocomplete="new-password" #if($mode == "edit") placeholder="unchanged" title="Leave empty to keep the saved password (not possible when the URL is changed)" #end/></td>
+                    <td><input type="checkbox" id="newSourceAllowRawHtml" name="newSourceAllowRawHtml" #if($mode == "edit" && "$editedSrcProperties.allowRawHtml" == "true") checked #end title="Tick only if you trust everyone who can change the markdown of this source: HTML in it is then rendered, and runs as script in the session of everyone who opens the page. Unticked: HTML is shown as text."/></td>
+                    <input type="hidden" name="rqAction" value="add"/>
+                    <input type="hidden" name="atl_token" value="$atlToken"/>
+                    <input type="hidden" id="replacedName" name="replacedName" #if($mode == "edit") value="$action.html($editedSrcName)" #end/>
+    #end
+    #macro(sourceSaveButton $title)<button type="submit" id="save" name="save" value="Save" title="$title" class="button" disabled><svg width="24" height="24" viewBox="0 0 448 512"><path d="M64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V173.3c0-17-6.7-33.3-18.7-45.3L352 50.7C340 38.7 323.7 32 306.7 32H64zm0 96c0-17.7 14.3-32 32-32H288c17.7 0 32 14.3 32 32v64c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V128zM224 288a64 64 0 1 1 0 128 64 64 0 1 1 0-128z" fill="currentColor" fill-rule="evenodd"/></svg></button>#end
     <form action="?key=${spaceKey}" method="post" onsubmit="submitAllowPlainUrl()">
         <label for="allowPlainUrl">Allow Plain URL</label>
         <input type="checkbox" id="allowPlainUrl" name="allowPlainUrl" onclick="checkEnableButton()" #if($allowPlainUrl) checked #end/>
@@ -106,6 +131,18 @@
             </thead>
             #foreach($source in $savedSources.entrySet())
                 #if("PLAIN_URL" != $source.value.getSourceType())
+                    #if($editedSrcName && $editedSrcName == $source.key)
+                    ## the row of the source being edited turns into the form, where it is
+                    <tr class="inputRow editRow">
+                        <form action="?key=${spaceKey}" method="post">
+                            #sourceInputCells("edit")
+                            <td style="white-space:nowrap;">
+                                #sourceSaveButton("Save")
+                                <a href="?key=${spaceKey}" id="cancelEdit" class="button" title="Cancel"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg></a>
+                            </td>
+                        </form>
+                    </tr>
+                    #else
                     <tr>
                         <td class="existingName">$action.html($source.key)</td>
                         <td>$source.value.getSourceType().getDisplayName()</td>
@@ -129,6 +166,7 @@
                             </form>
                         </td>
                     </tr>
+                    #end
                 #elseif($allowPlainUrl && "PLAIN_URL" == $source.value.getSourceType())
                     <tr id="plainUrlRow">
                         <td>$action.html($source.key)</td>
@@ -141,30 +179,14 @@
                 #end
             #end
             
+            #if(!$editedSrcName)
             <tr class="inputRow">
                 <form action="?key=${spaceKey}" method="post">
-                    <td><input type="text" id="newSourceName" name="newSourceName" oninput="checkExisting()" #if($editedSrcName) value="$action.html($editedSrcName)" #end/></td>
-                    <td>
-                        <select id="newSourceType" name="newSourceType" onchange="checkEnableSave()">
-                            #foreach($type in $configurableSourcesTypes)
-                                #if($editedSrcProperties && $editedSrcProperties.getSourceType() == $type)
-                                    <option selected="selected">$type.getDisplayName()</option>
-                                #else
-                                    <option>$type.getDisplayName()</option>
-                                #end
-                            #end
-                        </select>
-                    </td>
-                    <td><input type="text" id="newSourceUrl" name="newSourceUrl" oninput="checkEnableSave()" #if($editedSrcProperties) value="$action.html($editedSrcProperties.getSourceUrl())" #end/></td>
-                    <td><input type="text" id="newSourceUser" name="newSourceUser" oninput="checkEnableSave()" #if($editedSrcProperties) value="$action.html($editedSrcProperties.getSourceUsername())" #end/></td>
-                    <td><input type="password" id="newSourcePwd" name="newSourcePwd" oninput="checkEnableSave()" autocomplete="new-password" #if($editedSrcProperties) placeholder="unchanged" title="Leave empty to keep the saved password (not possible when the URL is changed)" #end/></td>
-                    <td><input type="checkbox" id="newSourceAllowRawHtml" name="newSourceAllowRawHtml" #if($editedSrcProperties && "$editedSrcProperties.allowRawHtml" == "true") checked #end title="Tick only if you trust everyone who can change the markdown of this source: HTML in it is then rendered, and runs as script in the session of everyone who opens the page. Unticked: HTML is shown as text."/></td>
-                    <input type="hidden" name="rqAction" value="add"/>
-                    <input type="hidden" name="atl_token" value="$atlToken"/>
-                    <input type="hidden" id="replacedName" name="replacedName" #if($editedSrcName) value="$action.html($editedSrcName)" #end/>
-                    <td><button type="submit" id="save" name="save" value="Save" title="Fill all fields to enable" class="button" disabled><svg width="24" height="24" viewBox="0 0 448 512"><path d="M64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V173.3c0-17-6.7-33.3-18.7-45.3L352 50.7C340 38.7 323.7 32 306.7 32H64zm0 96c0-17.7 14.3-32 32-32H288c17.7 0 32 14.3 32 32v64c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V128zM224 288a64 64 0 1 1 0 128 64 64 0 1 1 0-128z" fill="currentColor" fill-rule="evenodd"/></svg></button></td>
+                    #sourceInputCells("add")
+                    <td>#sourceSaveButton("Fill all fields to enable")</td>
                 </form>
             </tr>
+            #end
         </table>
         <p>Raw HTML: <strong>escaped</strong> (default) shows the HTML tags of the markdown as text. Tick the box only for a source whose markdown is changed by people you trust, <strong>allowed</strong> renders it, and it then runs as script in the session of everyone who opens the page.</p>
         #if($errMessage)
