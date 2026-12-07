@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -58,6 +59,12 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     // the Ref Filter is a regex typed by the page editor: matching it must not hold a request thread for long.
     // Admins can change the limit with -Dmdrenderer.refFilterTimeoutMs=...
     static final long REF_FILTER_TIMEOUT_MS = Long.getLong("mdrenderer.refFilterTimeoutMs", 5_000L);
+    // listRefs answers are kept this long, so a page view does not ask the git server (and run the filter) every time.
+    // A branch pushed in the meantime shows up within this time. Admins can change it with -Dmdrenderer.refsCacheMs=...
+    static final long REFS_CACHE_MS = Long.getLong("mdrenderer.refsCacheMs", 60_000L);
+    // shortcut: when full the cache is emptied, not trimmed; add LRU if many repos x filters are in use
+    private static final int REFS_CACHE_MAX = 200;
+    private static final Map<String, CachedRefs> REFS_CACHE = new ConcurrentHashMap<>();
     // images inlined into one markdown file, counted as they are put into the text: the same limit as for one file
     static final long IMAGES_BYTES_LIMIT = 10L * 1024 * 1024;
     private final String basicUrl;
@@ -164,7 +171,42 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
      * @return ref id -> display name
      */
     public Map<String, String> listRefs(Pattern filter) throws Exception {
-        return listRefs(filter, REF_FILTER_TIMEOUT_MS);
+        String key = basicUrl + '\n' + basicAuth + '\n' + filter.flags() + '\n' + filter.pattern();
+        long now = System.nanoTime();
+        CachedRefs cached = REFS_CACHE.get(key);
+        if (cached == null || now - cached.storedNanos > TimeUnit.MILLISECONDS.toNanos(REFS_CACHE_MS)) {
+            if (REFS_CACHE.size() >= REFS_CACHE_MAX) {
+                REFS_CACHE.clear();
+            }
+            try {
+                cached = new CachedRefs(now, Collections.unmodifiableMap(listRefs(filter, REF_FILTER_TIMEOUT_MS)), null);
+            } catch (RefFilterException e) {
+                // kept too: a filter that hits the time limit would otherwise cost that time on every view
+                cached = new CachedRefs(now, null, e);
+            }
+            REFS_CACHE.put(key, cached);
+        }
+        if (cached.failure != null) {
+            throw cached.failure;
+        }
+        return cached.refs;
+    }
+
+    /** For tests: the cache outlives a test's server when the OS reuses its port. */
+    public static void clearRefsCache() {
+        REFS_CACHE.clear();
+    }
+
+    private static final class CachedRefs {
+        final long storedNanos;
+        final Map<String, String> refs;
+        final RefFilterException failure;
+
+        private CachedRefs(long storedNanos, Map<String, String> refs, RefFilterException failure) {
+            this.storedNanos = storedNanos;
+            this.refs = refs;
+            this.failure = failure;
+        }
     }
 
     /** @throws RefFilterException if matching the filter takes longer than timeoutMs in total */
@@ -354,7 +396,8 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
                 String imagePath = imageBasicPath + (relativePath.startsWith("/") ? relativePath : "/" + relativePath);
                 if (!loaded.containsKey(imagePath)) {
                     byte[] image = null;
-                    if (inlinedBytes < IMAGES_BYTES_LIMIT) {
+                    // a cancelled directory view interrupts its worker: no more requests then
+                    if (inlinedBytes < IMAGES_BYTES_LIMIT && !Thread.currentThread().isInterrupted()) {
                         try {
                             image = images.get(imagePath);
                             if (image != null && inlinedBytes + image.length > IMAGES_BYTES_LIMIT) {

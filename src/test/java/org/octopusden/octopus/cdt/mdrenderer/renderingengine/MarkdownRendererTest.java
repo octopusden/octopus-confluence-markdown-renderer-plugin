@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
@@ -185,6 +186,31 @@ public class MarkdownRendererTest {
 
         assertTrue(html, html.contains("Interrupted: showing 0 of 1 files."));
         assertFalse(html.contains("Size limit"));
+    }
+
+    @Test
+    public void stopsWaitingForFilesAtTheTimeLimitAndCancelsTheFetches() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch cancelled = new CountDownLatch(1);
+        Map<String, IMarkdownFetcher> files = new LinkedHashMap<>();
+        files.put("a.md", () -> "# Alpha");
+        files.put("slow.md", () -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                cancelled.countDown();
+            }
+            return "# Slow";
+        });
+        files.put("c.md", () -> "# Gamma");
+
+        String html = new MarkdownRenderer().fetchAndRender(files, true, 1_000);
+        release.countDown();
+
+        assertTrue(html, html.contains("Time limit reached: showing 1 of 3 files."));
+        assertTrue(html.contains("Alpha"));
+        assertFalse(html.contains("Gamma"));
+        assertTrue("the slow fetch is interrupted", cancelled.await(5, TimeUnit.SECONDS));
     }
 
     @Test

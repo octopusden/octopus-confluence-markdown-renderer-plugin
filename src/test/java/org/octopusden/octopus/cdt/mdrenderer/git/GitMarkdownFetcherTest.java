@@ -26,6 +26,7 @@ public class GitMarkdownFetcherTest {
     @Before
     public void startServer() throws Exception {
         server = TestHttpsServer.start();
+        GitMarkdownFetcher.clearRefsCache();
     }
 
     @After
@@ -59,12 +60,27 @@ public class GitMarkdownFetcherTest {
     }
 
     @Test
+    public void asksTheServerOnlyOncePerMinuteForTheSameRepositoryAndFilter() throws Exception {
+        server.respondWith(request -> request.startsWith(API + "/branches")
+                ? Reply.ok("{\"values\":[{\"id\":\"refs/heads/master\",\"displayId\":\"master\"}]}")
+                : Reply.ok("{}"));
+
+        fetcher("README.md").listRefs(Pattern.compile(".*"));
+        fetcher("README.md").listRefs(Pattern.compile(".*"));
+        assertEquals("branches and tags once", 2, server.requests().size());
+
+        fetcher("README.md").listRefs(Pattern.compile("refs/heads/.*"));
+        assertEquals("another filter is another answer", 4, server.requests().size());
+    }
+
+    @Test
     public void listsNothingForEmptyOrNullAnswers() throws Exception {
         // no body at all, "values": null, null entries, an entry without id: none of it may fail the page
         server.respondWith(request -> request.startsWith(API + "/branches")
                 ? new Reply(200, "")
                 : Reply.ok("{\"values\":null}"));
         assertTrue(fetcher("README.md").listRefs(Pattern.compile(".*")).isEmpty());
+        GitMarkdownFetcher.clearRefsCache();
 
         server.respondWith(request -> request.startsWith(API + "/branches")
                 ? Reply.ok("{\"values\":[null,{\"displayId\":\"x\"},{\"id\":\"refs/heads/a\"}]}")

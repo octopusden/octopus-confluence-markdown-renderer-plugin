@@ -8,6 +8,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.octopusden.octopus.cdt.mdrenderer.TestHttpsServer.Reply;
 import org.octopusden.octopus.cdt.mdrenderer.parmspersistence.MarkdownRendererSettings;
+import org.octopusden.octopus.cdt.mdrenderer.git.GitMarkdownFetcher;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceType;
 
@@ -48,6 +49,7 @@ public class MarkdownRendererMacroTest {
     @Before
     public void startServer() throws Exception {
         server = TestHttpsServer.start();
+        GitMarkdownFetcher.clearRefsCache();
     }
 
     @After

@@ -13,6 +13,8 @@ import com.vladsch.flexmark.util.ast.Node;
 import com.vladsch.flexmark.util.data.MutableDataSet;
 import com.vladsch.flexmark.util.html.MutableAttributes;
 
+import org.slf4j.MDC;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -21,8 +23,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class MarkdownRenderer {
     private static final String TABLE_FIX_JS = "<script> AJS.$('.bitbucket-md-render-macro-table thead th').each(function(i, block) {\n" +
@@ -32,9 +38,34 @@ public class MarkdownRenderer {
             "AJS.$('.bitbucket-md-render-macro-table tbody td').each(function(i, block) {\n" +
             "    block.classList.add(\"confluenceTd\");\n" +
             "});</script>";
-    private static final int FETCH_THREADS = 4;
+    // files fetched ahead of the one being rendered, per directory view
+    private static final int FETCH_AHEAD = 4;
+    // one pool for all directory views: a busy server queues the fetches instead of growing a thread pool per view.
+    // Daemon threads that exit when idle, so nothing is left behind when the plugin is reloaded.
+    // 16: sized for ~500 users and ~100 directory pages, see "Load limits" in the README.
+    private static final ExecutorService FETCH_POOL = newFetchPool(Math.max(1, Integer.getInteger("mdrenderer.fetchThreads", 16)));
+    // all files of one directory view together. Admins can change it with -Dmdrenderer.directoryTimeoutMs=...
+    static final long DIRECTORY_TIMEOUT_MS = Long.getLong("mdrenderer.directoryTimeoutMs", 30_000L);
     // shortcut: counted on the fetched markdown (inlined images included), not on the final html
     static final int MULTI_FILE_CHARS_LIMIT = 3_000_000;
+
+    private static final AtomicInteger THREAD_NUMBER = new AtomicInteger();
+
+    private static ExecutorService newFetchPool(int threads) {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
+            // a thread copies the context of the request that created it, but then serves other views: drop the logging
+            // context (MDC) of that request and use the plugin's own class loader
+            Thread thread = new Thread(() -> {
+                MDC.clear();
+                task.run();
+            }, "mdrenderer-fetch-" + THREAD_NUMBER.incrementAndGet());
+            thread.setContextClassLoader(MarkdownRenderer.class.getClassLoader());
+            thread.setDaemon(true);
+            return thread;
+        });
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
 
     private static final String[] LINK_ATTRIBUTES = {"href", "src"};
     // the longest scheme looked for ("javascript:", "data:image/"): the rest of a value, an inlined image can be megabytes, is not read
@@ -114,38 +145,48 @@ public class MarkdownRenderer {
 
     /**
      * Renders every file on its own, as if each had its own macro, one after another under a header with its path.
-     * Stops once the fetched markdown exceeds {@link #MULTI_FILE_CHARS_LIMIT}; the first file is always shown.
+     * Stops once the fetched markdown exceeds {@link #MULTI_FILE_CHARS_LIMIT} (the first file is always shown) or
+     * {@link #DIRECTORY_TIMEOUT_MS} has passed in total.
      * @param fetchers    file path -> fetcher, in display order
      * @param fileHeaders false drops the path header and the line under it, the files then follow each other with a gap
      */
     public String fetchAndRender(Map<String, IMarkdownFetcher> fetchers, boolean fileHeaders) {
-        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Math.min(FETCH_THREADS, fetchers.size())));
+        return fetchAndRender(fetchers, fileHeaders, DIRECTORY_TIMEOUT_MS);
+    }
+
+    String fetchAndRender(Map<String, IMarkdownFetcher> fetchers, boolean fileHeaders, long timeoutMs) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        // only a few files are fetched ahead of the one being rendered: stopping at the size limit then
+        // stops the downloads too, and the results waiting in memory stay few
+        Deque<Future<String>> pending = new ArrayDeque<>();
         try {
             List<String> paths = new ArrayList<>(fetchers.keySet());
             List<IMarkdownFetcher> sources = new ArrayList<>(fetchers.values());
-            // only a few files are fetched ahead of the one being rendered: stopping at the size limit then
-            // stops the downloads too, and the results waiting in memory stay few
-            Deque<Future<String>> pending = new ArrayDeque<>();
             int submitted = 0;
 
             StringBuilder html = new StringBuilder();
             long total = 0;
             int shown = 0;
             boolean interrupted = false;
+            boolean timedOut = false;
             for (int i = 0; i < paths.size(); i++) {
-                while (submitted < paths.size() && submitted < i + FETCH_THREADS) {
-                    pending.add(pool.submit(sources.get(submitted++)::fetch));
+                while (submitted < paths.size() && submitted < i + FETCH_AHEAD) {
+                    pending.add(FETCH_POOL.submit(sources.get(submitted++)::fetch));
                 }
                 String markdown;
                 try {
-                    markdown = pending.poll().get();
+                    markdown = pending.peek().get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
                 } catch (ExecutionException e) {
                     markdown = "Exception[" + HtmlUtil.htmlEncode(String.valueOf(e.getCause())) + "] during fetching.";
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     interrupted = true;
                     break;
+                } catch (TimeoutException e) {
+                    timedOut = true;
+                    break;
                 }
+                pending.poll();
                 total += markdown.length();
                 if (shown > 0 && total > MULTI_FILE_CHARS_LIMIT) {
                     break;
@@ -160,12 +201,13 @@ public class MarkdownRenderer {
             }
             if (shown < paths.size()) {
                 html.append("<div class=\"aui-message aui-message-warning\"><p>")
-                        .append(interrupted ? "Interrupted" : "Size limit reached").append(": showing ").append(shown)
+                        .append(interrupted ? "Interrupted" : timedOut ? "Time limit reached" : "Size limit reached").append(": showing ").append(shown)
                         .append(" of ").append(paths.size()).append(" files.</p></div>");
             }
             return html.append(TABLE_FIX_JS).toString();
         } finally {
-            pool.shutdownNow();
+            // the pool is shared: only this view's own fetches are stopped
+            pending.forEach(fetch -> fetch.cancel(true));
         }
     }
 

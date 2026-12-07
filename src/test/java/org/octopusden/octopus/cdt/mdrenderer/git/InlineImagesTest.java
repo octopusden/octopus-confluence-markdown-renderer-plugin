@@ -26,6 +26,19 @@ public class InlineImagesTest {
     }
 
     @Test
+    public void requestsNothingOnceTheThreadIsInterrupted() {
+        Thread.currentThread().interrupt();
+        try {
+            String result = GitMarkdownFetcher.inlineImages("![a](one.png)", "", source);
+
+            assertEquals("![a](one.png)", result);
+            assertTrue(requested.isEmpty());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     public void inlinesOtherImageTypesAndKeepsTitle() {
         String result = GitMarkdownFetcher.inlineImages("![a](p.JPG \"title\") ![b](v.svg) ![c](x.pdf)", "", source);
 

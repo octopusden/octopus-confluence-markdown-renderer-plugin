@@ -59,6 +59,31 @@ Here is an example of a configured Sources List:
 >
 > Therefore if any source starts using this name again, plugin will automatically refer to this source.
 
+### Load limits
+
+A page with a directory of markdown files downloads every file (and its images) from the git server on each view. To keep that bounded:
+
+| JVM option                          | Default | Meaning                                                                                      |
+| ----------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| `-Dmdrenderer.fetchThreads=<n>`     | 16      | Threads that download files for all directory views together (one pool for the whole instance) |
+| `-Dmdrenderer.directoryTimeoutMs=<ms>` | 30000 | Total time of one directory view (waiting for files and rendering them). When it passes, the files up to the first one not yet loaded are shown |
+| `-Dmdrenderer.refsCacheMs=<ms>`     | 60000   | How long the branch / tag list of a repository and filter is kept                            |
+| `-Dmdrenderer.refFilterTimeoutMs=<ms>` | 5000 | Time limit for the Ref Filter, see [Ref switcher](#ref-switcher)                             |
+
+None of these is configurable in the Confluence UI: they are instance-wide, and the Sources screen is open to space administrators.
+
+**Why 16 threads.** The number is an estimate, not a measurement. Busy threads = directory views per second x files per view x seconds per file.
+For about 500 users and about 100 directory pages out of 1000, assuming 10 pages viewed per user per hour (about 1.4 views per second, 10% of them directories),
+a peak 5 times the average, 10 files per directory and 0.3 s per file (with its images):
+
+- steady state: about 0.4 busy threads, peak: about 2;
+- worst burst (100 people open the same directory page within 30 s): about 10 threads.
+
+One view downloads up to 4 files at a time, so 8 threads serve only two views at full speed; 16 covers the burst above with headroom.
+More threads do not help much: every thread is one more parallel request to the git server, and the pool is also what protects it from a flood of page views.
+When all threads are busy the fetches wait in a queue, and a view that does not get its files within the time limit shows the ones it has with a "Time limit reached" warning.
+Raise the value if that warning shows up on your instance, after checking how loaded the git server is. Measure first: the 0.3 s per file above is an assumption.
+
 ## User Configuration
 
 When using the plugin, depending on the underlying source type of the source selected by the user in the "Edit ´Markdown Renderer Plugin Macro´ Macro screen", various parameters should be filled.
@@ -89,7 +114,7 @@ The ref switcher and Branch work as for a single file: the files are listed on t
 - "Hide file names when path is a directory" (off by default): by default each file is shown under a header with its path and a line below it. On: the files follow each other with a gap and no headers. The checkbox is disabled while the path looks like a markdown file (`.md`, `.markdown`) and has no effect for a single file.
 - Subdirectories are not searched.
 - If the type of the path cannot be checked (e.g. no access), a warning with the reason is shown above the result and the path is rendered as a single file.
-- At most 50 files are shown (a warning tells how many were skipped), and rendering stops once the fetched markdown exceeds about 3 MB.
+- At most 50 files are shown (a warning tells how many were skipped), and rendering stops once the fetched markdown exceeds about 3 MB or the time limit passes, see [Load limits](#load-limits).
 - Every page view asks the git server whether the path is a directory (1 request), lists it (1 request per 1000 entries), and downloads each file (1 request) and each image in it (1 request), so prefer small directories.
 - Headings keep their own ids, so files with the same heading text produce duplicate anchors on the page.
 
@@ -110,6 +135,7 @@ Picking a ref reloads the page with `?mdref=<ref id>` in the URL, so the link ca
 
 - Only refs listed in the drop-down can be opened: any other `mdref` value shows a warning and falls back to Branch.
 - `mdref` applies to every macro with a ref switcher on the page.
+- The list of refs is kept for 60 seconds per repository and filter (see [Load limits](#load-limits)): a branch or tag pushed in the last minute may be missing from the drop-down, and its `mdref` link shows "Ref [...] is not available" until the list is refreshed. A Ref Filter time-out message is kept for the same time.
 - The drop-down is shown on page view and macro preview only, exports (PDF, Word, ...) render Branch.
 
 Ref Filter is a regular expression, matched against the refs with a time limit of 5 seconds in total (the drop-down then shows "Could not load branches and tags" and `mdref` is ignored).
