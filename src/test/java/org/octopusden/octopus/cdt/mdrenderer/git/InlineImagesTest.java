@@ -26,6 +26,30 @@ public class InlineImagesTest {
     }
 
     @Test
+    public void inlinesAPathWithParentheses() {
+        String result = GitMarkdownFetcher.inlineImages("![plot](chart(1).png \"t\") ![b](b.png)", "", source);
+
+        assertEquals("![plot](data:image/png;base64,eA== \"t\") ![b](data:image/png;base64,eA==)", result);
+        assertEquals("[/chart(1).png, /b.png]", requested.toString());
+    }
+
+    @Test
+    public void skipsAnImageInTheAltTextOfAnother() {
+        String result = GitMarkdownFetcher.inlineImages("![x ![in](in.png) y](out.png)", "", source);
+
+        assertEquals("![x ![in](in.png) y](data:image/png;base64,eA==)", result);
+        assertEquals("[/out.png]", requested.toString());
+    }
+
+    @Test
+    public void leavesImagesInCodeAsText() {
+        String markdown = "```\n![a](one.png)\n```\n\n    ![b](two.png)\n\n`![c](three.png)`";
+
+        assertEquals(markdown, GitMarkdownFetcher.inlineImages(markdown, "", source));
+        assertTrue(requested.isEmpty());
+    }
+
+    @Test
     public void requestsNothingOnceTheThreadIsInterrupted() {
         Thread.currentThread().interrupt();
         try {

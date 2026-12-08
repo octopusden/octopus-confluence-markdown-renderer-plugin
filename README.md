@@ -66,7 +66,7 @@ A page with a directory of markdown files downloads every file (and its images) 
 | JVM option                          | Default | Meaning                                                                                      |
 | ----------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
 | `-Dmdrenderer.fetchThreads=<n>`     | 16      | Threads that download files for all directory views together (one pool for the whole instance) |
-| `-Dmdrenderer.directoryTimeoutMs=<ms>` | 30000 | Total time of one directory view (waiting for files and rendering them). When it passes, the files up to the first one not yet loaded are shown |
+| `-Dmdrenderer.directoryTimeoutMs=<ms>` | 30000 | Total time of one directory view (checking the path, listing the directory, waiting for files and rendering them). When it passes, no more files are requested and the files up to the first one not yet loaded are shown |
 | `-Dmdrenderer.refsCacheMs=<ms>`     | 60000   | How long the branch / tag list of a repository and filter is kept                            |
 | `-Dmdrenderer.refFilterTimeoutMs=<ms>` | 5000 | Time limit for the Ref Filter, see [Ref switcher](#ref-switcher)                             |
 

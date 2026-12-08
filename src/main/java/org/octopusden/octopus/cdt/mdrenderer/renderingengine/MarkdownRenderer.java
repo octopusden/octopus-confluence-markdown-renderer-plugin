@@ -44,8 +44,8 @@ public class MarkdownRenderer {
     // Daemon threads that exit when idle, so nothing is left behind when the plugin is reloaded.
     // 16: sized for ~500 users and ~100 directory pages, see "Load limits" in the README.
     private static final ExecutorService FETCH_POOL = newFetchPool(Math.max(1, Integer.getInteger("mdrenderer.fetchThreads", 16)));
-    // all files of one directory view together. Admins can change it with -Dmdrenderer.directoryTimeoutMs=...
-    static final long DIRECTORY_TIMEOUT_MS = Long.getLong("mdrenderer.directoryTimeoutMs", 30_000L);
+    // one directory view in total, listing the directory included. Admins can change it with -Dmdrenderer.directoryTimeoutMs=...
+    public static final long DIRECTORY_TIMEOUT_MS = Long.getLong("mdrenderer.directoryTimeoutMs", 30_000L);
     // shortcut: counted on the fetched markdown (inlined images included), not on the final html
     static final int MULTI_FILE_CHARS_LIMIT = 3_000_000;
 
@@ -146,16 +146,12 @@ public class MarkdownRenderer {
     /**
      * Renders every file on its own, as if each had its own macro, one after another under a header with its path.
      * Stops once the fetched markdown exceeds {@link #MULTI_FILE_CHARS_LIMIT} (the first file is always shown) or
-     * {@link #DIRECTORY_TIMEOUT_MS} has passed in total.
+     * the deadline has passed. No file is fetched once it has passed, the ones fetched by then are still shown.
      * @param fetchers    file path -> fetcher, in display order
      * @param fileHeaders false drops the path header and the line under it, the files then follow each other with a gap
+     * @param deadline    {@link System#nanoTime()} by which the view must be done, see {@link #DIRECTORY_TIMEOUT_MS}
      */
-    public String fetchAndRender(Map<String, IMarkdownFetcher> fetchers, boolean fileHeaders) {
-        return fetchAndRender(fetchers, fileHeaders, DIRECTORY_TIMEOUT_MS);
-    }
-
-    String fetchAndRender(Map<String, IMarkdownFetcher> fetchers, boolean fileHeaders, long timeoutMs) {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+    public String fetchAndRender(Map<String, IMarkdownFetcher> fetchers, boolean fileHeaders, long deadline) {
         // only a few files are fetched ahead of the one being rendered: stopping at the size limit then
         // stops the downloads too, and the results waiting in memory stay few
         Deque<Future<String>> pending = new ArrayDeque<>();
@@ -170,8 +166,12 @@ public class MarkdownRenderer {
             boolean interrupted = false;
             boolean timedOut = false;
             for (int i = 0; i < paths.size(); i++) {
-                while (submitted < paths.size() && submitted < i + FETCH_AHEAD) {
+                while (submitted < paths.size() && submitted < i + FETCH_AHEAD && System.nanoTime() - deadline < 0) {
                     pending.add(FETCH_POOL.submit(sources.get(submitted++)::fetch));
+                }
+                if (pending.isEmpty()) {
+                    timedOut = true;
+                    break;
                 }
                 String markdown;
                 try {
@@ -211,21 +211,30 @@ public class MarkdownRenderer {
         }
     }
 
+    private static MutableDataSet options(boolean escapeHtml) {
+        return new MutableDataSet()
+                .set(HtmlRenderer.INDENT_SIZE, 2)
+                .set(HtmlRenderer.PERCENT_ENCODE_URLS, true)
+                .set(HtmlRenderer.ESCAPE_HTML, escapeHtml)
+                .set(TablesExtension.COLUMN_SPANS, false)
+                .set(TablesExtension.APPEND_MISSING_COLUMNS, true)
+                .set(TablesExtension.DISCARD_EXTRA_COLUMNS, true)
+                .set(TablesExtension.HEADER_SEPARATOR_COLUMN_MATCH, true)
+                .set(TablesExtension.CLASS_NAME, "confluenceTable bitbucket-md-render-macro-table")
+                .set(Parser.EXTENSIONS, Arrays.asList(
+                        TablesExtension.create(),
+                        TocExtension.create(),
+                        CodeBlockExtension.create()));
+    }
+
+    /** The document as the renderer parses it, with offsets into the given text. */
+    public static Node parse(String markdown) {
+        return Parser.builder(options(true)).build().parse(markdown);
+    }
+
     private String toHtml(String markdown) {
         try {
-            MutableDataSet options = new MutableDataSet()
-                    .set(HtmlRenderer.INDENT_SIZE, 2)
-                    .set(HtmlRenderer.PERCENT_ENCODE_URLS, true)
-                    .set(HtmlRenderer.ESCAPE_HTML, escapeHtml)
-                    .set(TablesExtension.COLUMN_SPANS, false)
-                    .set(TablesExtension.APPEND_MISSING_COLUMNS, true)
-                    .set(TablesExtension.DISCARD_EXTRA_COLUMNS, true)
-                    .set(TablesExtension.HEADER_SEPARATOR_COLUMN_MATCH, true)
-                    .set(TablesExtension.CLASS_NAME, "confluenceTable bitbucket-md-render-macro-table")
-                    .set(Parser.EXTENSIONS, Arrays.asList(
-                            TablesExtension.create(),
-                            TocExtension.create(),
-                            CodeBlockExtension.create()));
+            MutableDataSet options = options(escapeHtml);
             Parser parser = Parser.builder(options).build();
             HtmlRenderer.Builder builder = HtmlRenderer.builder(options).attributeProviderFactory(new IndependentAttributeProviderFactory() {
                 @Override

@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -45,7 +46,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
     private static final String SVN_BRANCH_PATH_PARM = "svnBranchPath";
     private static final String PLAIN_URL_PARM = "plainUrl";
     private static final String PLAIN_URL_LABEL = "Plain URL";
-    // each file costs at least two requests to the git server on every page view
+    // each file costs a request to the git server on every page view, plus one per image in it
     private static final int DIRECTORY_FILES_LIMIT = 50;
 
     private final MarkdownRendererSettings markdownRendererSettings;
@@ -70,7 +71,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
         String markdown;
         String sourceName = getParm(parameters, SOURCE_NAME_PARM, SOURCE_NAME_LABEL);
         SourceProperties sourceProperties = markdownRendererSettings.getDeserializedSourcesMap().get(sourceName);
-        
+
         if (sourceProperties == null) {
             markdown = "Source with name[" + HtmlUtil.htmlEncode(sourceName) + "] no longer available. Contact Space Admin and/or pick another available source.";
         } else {
@@ -125,6 +126,8 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
                         // a directory in the file field renders every markdown file directly in it, one after another
                         boolean directory = false;
                         String directoryCheckWarning = "";
+                        // a directory view's time limit counts from here: the directory check and the listing are part of it
+                        long directoryDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MarkdownRenderer.DIRECTORY_TIMEOUT_MS);
                         try {
                             directory = gitMarkdownDownloader.isDirectory();
                         } catch (Exception e) {
@@ -134,7 +137,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
                         }
                         markdown = refSwitcher + directoryCheckWarning + (directory
                                 ? renderDirectory(markdownRenderer, sourceProperties, projectKey, mainRepository, pathMdFile, branch, gitMarkdownDownloader,
-                                        !Boolean.parseBoolean(parameters.get(HIDE_FILE_HEADERS_PARM)))
+                                        !Boolean.parseBoolean(parameters.get(HIDE_FILE_HEADERS_PARM)), directoryDeadline)
                                 : markdownRenderer.fetchAndRender(gitMarkdownDownloader));
                         break;
                     case SUBVERSION:
@@ -153,7 +156,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
                         break;
                     case PLAIN_URL:
                         String plainUrl = getParm(parameters, PLAIN_URL_PARM, PLAIN_URL_LABEL);
-                        
+
                         PlainUrlMarkdownFetcher plainUrlMarkdownFetcher = new PlainUrlMarkdownFetcher(plainUrl);
                         markdown = markdownRenderer.fetchAndRender(plainUrlMarkdownFetcher);
                         break;
@@ -167,7 +170,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
 
         return markdown;
     }
-    
+
     // editor only: shows the configured source on the page, no need to open the macro settings
     @Override
     public ImagePlaceholder getImagePlaceholder(Map<String, String> parameters, ConversionContext conversionContext) {
@@ -176,8 +179,8 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
 
     private static String renderDirectory(MarkdownRenderer markdownRenderer, SourceProperties sourceProperties, String projectKey,
                                           String mainRepository, String directory, String branch, GitMarkdownFetcher lister,
-                                          boolean fileHeaders) throws Exception {
-        List<String> names = lister.listMarkdownFiles();
+                                          boolean fileHeaders, long deadline) throws Exception {
+        List<String> names = lister.listMarkdownFiles(deadline);
         if (names.isEmpty()) {
             return "<div class=\"aui-message aui-message-warning\"><p>No markdown files in [" + HtmlUtil.htmlEncode(directory)
                     + "] on [" + HtmlUtil.htmlEncode(branch) + "].</p></div>";
@@ -191,7 +194,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
         String warning = names.size() > fetchers.size()
                 ? "<div class=\"aui-message aui-message-warning\"><p>Showing the first " + fetchers.size() + " of " + names.size() + " markdown files.</p></div>"
                 : "";
-        return markdownRenderer.fetchAndRender(fetchers, fileHeaders) + warning;
+        return markdownRenderer.fetchAndRender(fetchers, fileHeaders, deadline) + warning;
     }
 
     // page view and macro preview only: exports (PDF, Word, ...) have no use for a drop-down

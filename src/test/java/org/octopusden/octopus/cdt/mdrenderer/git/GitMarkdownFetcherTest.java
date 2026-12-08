@@ -12,6 +12,7 @@ import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceType;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import static org.junit.Assert.assertEquals;
@@ -36,6 +37,10 @@ public class GitMarkdownFetcherTest {
 
     private GitMarkdownFetcher fetcher(String path) throws Exception {
         return new GitMarkdownFetcher(new SourceProperties(SourceType.GIT, server.url(), "user", "pwd"), "PRJ", "repo", path, "master");
+    }
+
+    private static long inAMinute() {
+        return System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
     }
 
     private static String repeat(char c, int count) {
@@ -141,7 +146,7 @@ public class GitMarkdownFetcherTest {
                 : Reply.ok("{\"children\":{\"values\":[{\"path\":{\"name\":\"README.md\"},\"type\":\"FILE\"},{\"path\":{\"name\":\"sub\"},\"type\":\"DIRECTORY\"}],"
                         + "\"isLastPage\":true}}"));
 
-        List<String> names = fetcher("docs").listMarkdownFiles();
+        List<String> names = fetcher("docs").listMarkdownFiles(inAMinute());
 
         assertEquals("[README.md, b.md]", names.toString());
         assertEquals(2, server.requests().size());
@@ -154,17 +159,27 @@ public class GitMarkdownFetcherTest {
         server.respondWith(request -> Reply.ok("{\"children\":{\"values\":[{\"path\":{\"name\":\"a.md\"},\"type\":\"FILE\"}],"
                 + "\"isLastPage\":false,\"nextPageStart\":0}}"));
 
-        assertEquals("[a.md]", fetcher("docs").listMarkdownFiles().toString());
+        assertEquals("[a.md]", fetcher("docs").listMarkdownFiles(inAMinute()).toString());
         assertEquals(1, server.requests().size());
+    }
+
+    @Test
+    public void doesNotListOnceTheDeadlineHasPassed() throws Exception {
+        server.respondWith(request -> Reply.ok("{\"children\":{\"values\":[],\"isLastPage\":true}}"));
+
+        Exception e = assertThrows(Exception.class, () -> fetcher("docs").listMarkdownFiles(System.nanoTime() - 1));
+
+        assertEquals("Time limit reached while listing the directory.", e.getMessage());
+        assertTrue(server.requests().isEmpty());
     }
 
     @Test
     public void listsNothingForAnEmptyOrNullListing() throws Exception {
         server.respondWith(request -> new Reply(200, ""));
-        assertTrue(fetcher("docs").listMarkdownFiles().isEmpty());
+        assertTrue(fetcher("docs").listMarkdownFiles(inAMinute()).isEmpty());
 
         server.respondWith(request -> Reply.ok("{\"children\":{\"values\":[null,{\"type\":\"FILE\"}]}}"));
-        assertTrue(fetcher("docs").listMarkdownFiles().isEmpty());
+        assertTrue(fetcher("docs").listMarkdownFiles(inAMinute()).isEmpty());
     }
 
     @Test

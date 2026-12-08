@@ -111,13 +111,13 @@ public class CodeBlockExtension implements HtmlRenderer.HtmlRendererExtension {
                 builder.append(line.toString());
             }
             String code = builder.toString();
-            
+
             write(code, "java", htmlWriter, indentedCodeBlock); // Confluence defaults to java
         }
 
         private void write(String code, String language, HtmlWriter htmlWriter, Block processedBlock) {
             code = removeLeadingQuoteInQuotedCode(processedBlock, code);
-            
+
             String htmlOpen = String.format(CONFLUENCE_CODE_BLOCK_HTML_OPEN_TEMPLATE, language);
             htmlWriter.raw(htmlOpen);
             htmlWriter.openPre();
@@ -126,7 +126,7 @@ public class CodeBlockExtension implements HtmlRenderer.HtmlRendererExtension {
             htmlWriter.closePre();
             htmlWriter.raw(CONFLUENCE_CODE_BLOCK_HTML_CLOSE);
         }
-        
+
         private String removeLeadingQuoteInQuotedCode(Block processedBlock, String code) {
             if (processedBlock.getParent() instanceof BlockQuote) {
                 code = code.replaceAll("\n\\s*>", "\n");

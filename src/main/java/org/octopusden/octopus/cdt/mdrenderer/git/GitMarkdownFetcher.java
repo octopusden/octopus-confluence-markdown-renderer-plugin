@@ -3,10 +3,14 @@ package org.octopusden.octopus.cdt.mdrenderer.git;
 import com.atlassian.confluence.util.HtmlUtil;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.vladsch.flexmark.ast.Image;
+import com.vladsch.flexmark.util.ast.Node;
+import com.vladsch.flexmark.util.sequence.BasedSequence;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
 import org.octopusden.octopus.cdt.mdrenderer.renderingengine.IMarkdownFetcher;
+import org.octopusden.octopus.cdt.mdrenderer.renderingengine.MarkdownRenderer;
 import org.octopusden.octopus.cdt.mdrenderer.renderingengine.UrlText;
 
 import javax.net.ssl.HttpsURLConnection;
@@ -29,15 +33,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 public final class GitMarkdownFetcher implements IMarkdownFetcher {
-    private static final String IMAGE_PATH_GROUP = "path";
-    // lazy on purpose: two images in one line must be two matches. The path ends at ")" or a space (before an optional title)
-    private static final Pattern IMAGE_PATTERN = Pattern.compile("!\\[[^\\]]*]\\((?<" + IMAGE_PATH_GROUP + ">[^)\\s]+)");
     // http://..., data:..., //host/..., #anchor: nothing to load from the repository
     private static final Pattern NOT_RELATIVE = Pattern.compile("^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#)");
     private static final Map<String, String> IMAGE_TYPES = new HashMap<>();
@@ -250,14 +250,20 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
 
     /**
      * Markdown files directly in the configured directory (no subdirectories), README first, then by name.
+     * @param deadline {@link System#nanoTime()} by which the listing must be done: no request starts after it, and the
+     *                 timeouts of each are capped by the time left (a server sending a byte at a time can still overrun it)
      * @return file names, not paths
      */
-    public List<String> listMarkdownFiles() throws Exception {
+    public List<String> listMarkdownFiles(long deadline) throws Exception {
         List<BrowseEntry> entries = new ArrayList<>();
         int start = 0;
         for (int i = 0; i < LIST_PAGES_LIMIT; i++) {
+            long leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            if (leftMs <= 0) {
+                throw new GitMarkdownFetcherException("Time limit reached while listing the directory.");
+            }
             BrowsePage page = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8")
-                    + "&start=" + start + "&limit=" + LIST_PAGE_SIZE, BrowsePage.class);
+                    + "&start=" + start + "&limit=" + LIST_PAGE_SIZE, BrowsePage.class, (int) Math.min(READ_TIMEOUT_MS, leftMs));
             if (page == null || page.children == null || page.children.values == null) {
                 break;
             }
@@ -289,11 +295,12 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         return basicUrl + "/browse" + new URI(null, null, path.startsWith("/") ? path : "/" + path, null).toASCIIString();
     }
 
-    private HttpsURLConnection open(String url) throws IOException {
+    /** @param timeoutMs read timeout, the connect timeout is capped by it too */
+    private HttpsURLConnection open(String url, int timeoutMs) throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
         connection.setRequestProperty("Authorization", basicAuth);
-        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        connection.setReadTimeout(READ_TIMEOUT_MS);
+        connection.setConnectTimeout(Math.min(CONNECT_TIMEOUT_MS, timeoutMs));
+        connection.setReadTimeout(timeoutMs);
         return connection;
     }
 
@@ -301,8 +308,8 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
      * Connection with a 2xx answer. Any other answer becomes an exception carrying what the server said,
      * whatever the error body looks like (Bitbucket JSON, a proxy's html page, nothing).
      */
-    private HttpsURLConnection request(String url) throws Exception {
-        HttpsURLConnection connection = open(url);
+    private HttpsURLConnection request(String url, int timeoutMs) throws Exception {
+        HttpsURLConnection connection = open(url, timeoutMs);
         int responseCode = connection.getResponseCode();
         if (responseCode / 100 == 2) {
             return connection;
@@ -325,13 +332,17 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     }
 
     private <T> T getJson(String url, Class<T> type) throws Exception {
-        try (BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(request(url).getInputStream(), StandardCharsets.UTF_8))) {
+        return getJson(url, type, READ_TIMEOUT_MS);
+    }
+
+    private <T> T getJson(String url, Class<T> type, int timeoutMs) throws Exception {
+        try (BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(request(url, timeoutMs).getInputStream(), StandardCharsets.UTF_8))) {
             return GSON.fromJson(bufferedReader, type);
         }
     }
 
     private byte[] download(String urlPath) throws Exception {
-        HttpsURLConnection connection = request(basicUrl + "/raw" + urlPath);
+        HttpsURLConnection connection = request(basicUrl + "/raw" + urlPath, READ_TIMEOUT_MS);
         try (InputStream inputStream = connection.getInputStream()) {
             return UrlText.readCapped(inputStream, connection.getContentLengthLong());
         }
@@ -375,20 +386,40 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
 
     /**
      * Replaces the relative path of every image with its base64 data. An image that cannot be loaded keeps its path.
+     * The images are those the renderer will see: an image in a code block is text and stays as it is.
      * Each image is loaded once however often it is used, and once {@link #IMAGES_BYTES_LIMIT} bytes of images are in
      * the text the remaining ones keep their path, so the size of the result does not depend on the markdown.
      * @param imageBasicPath directory of the markdown file, relative image paths start there
      */
     static String inlineImages(String fileText, String imageBasicPath, ImageSource images) {
+        if (!fileText.contains("![")) {
+            // no image: the parse below costs about as much as rendering the file
+            return fileText;
+        }
+        List<BasedSequence> urls = new ArrayList<>();
+        try {
+            // iterative walk: deeply nested markdown does not recurse here
+            for (Node node : MarkdownRenderer.parse(fileText).getDescendants()) {
+                if (node instanceof Image) {
+                    urls.add(((Image) node).getUrl());
+                }
+            }
+        } catch (StackOverflowError e) {
+            // the renderer fails on this markdown as well and says why
+            return fileText;
+        }
         StringBuilder markdownBuilder = new StringBuilder();
-        Matcher matcher = IMAGE_PATTERN.matcher(fileText);
         Map<String, byte[]> loaded = new HashMap<>(); // image path -> content, null if it cannot be loaded
         long inlinedBytes = 0;
 
         int cursor = 0;
-        while (matcher.find(cursor)) {
-            markdownBuilder.append(fileText, cursor, matcher.start(IMAGE_PATH_GROUP));
-            String rawPath = matcher.group(IMAGE_PATH_GROUP);
+        for (BasedSequence url : urls) {
+            if (url.getStartOffset() < cursor) {
+                // an image in the alt text of another one, which comes first: alt text is shown as text
+                continue;
+            }
+            markdownBuilder.append(fileText, cursor, url.getStartOffset());
+            String rawPath = url.toString();
             String relativePath = rawPath.replace('\\', '/');
             String mimeType = NOT_RELATIVE.matcher(relativePath).find() ? null : IMAGE_TYPES.get(extension(relativePath));
             String replacement = rawPath;
@@ -419,7 +450,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
                 }
             }
             markdownBuilder.append(replacement);
-            cursor = matcher.end(IMAGE_PATH_GROUP);
+            cursor = url.getEndOffset();
         }
         return markdownBuilder.append(fileText.substring(cursor)).toString();
     }
