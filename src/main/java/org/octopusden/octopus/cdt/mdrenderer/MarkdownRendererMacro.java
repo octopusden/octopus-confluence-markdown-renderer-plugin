@@ -129,7 +129,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
                         // a directory view's time limit counts from here: the directory check and the listing are part of it
                         long directoryDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MarkdownRenderer.DIRECTORY_TIMEOUT_MS);
                         try {
-                            directory = gitMarkdownDownloader.isDirectory();
+                            directory = gitMarkdownDownloader.isDirectory(directoryDeadline);
                         } catch (Exception e) {
                             // not fatal: the single-file path below reports its own error
                             directoryCheckWarning = "<div class=\"aui-message aui-message-warning\"><p>Could not check whether the path is a directory: "

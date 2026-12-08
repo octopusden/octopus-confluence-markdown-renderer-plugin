@@ -243,8 +243,9 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     /**
      * True if the configured path is a directory.
      */
-    public boolean isDirectory() throws Exception {
-        TypeResponse response = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8") + "&type=true", TypeResponse.class);
+    public boolean isDirectory(long deadline) throws Exception {
+        TypeResponse response = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8") + "&type=true", TypeResponse.class,
+                timeLeftMs(deadline, "checking the path"));
         return response != null && "DIRECTORY".equalsIgnoreCase(response.type);
     }
 
@@ -258,12 +259,8 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         List<BrowseEntry> entries = new ArrayList<>();
         int start = 0;
         for (int i = 0; i < LIST_PAGES_LIMIT; i++) {
-            long leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
-            if (leftMs <= 0) {
-                throw new GitMarkdownFetcherException("Time limit reached while listing the directory.");
-            }
             BrowsePage page = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8")
-                    + "&start=" + start + "&limit=" + LIST_PAGE_SIZE, BrowsePage.class, (int) Math.min(READ_TIMEOUT_MS, leftMs));
+                    + "&start=" + start + "&limit=" + LIST_PAGE_SIZE, BrowsePage.class, timeLeftMs(deadline, "listing the directory"));
             if (page == null || page.children == null || page.children.values == null) {
                 break;
             }
@@ -274,6 +271,15 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
             start = page.children.nextPageStart;
         }
         return markdownNames(entries);
+    }
+
+    /** Timeout for a request that must be done by the deadline: the usual one, or less when less time is left. */
+    private static int timeLeftMs(long deadline, String doing) throws GitMarkdownFetcherException {
+        long leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+        if (leftMs <= 0) {
+            throw new GitMarkdownFetcherException("Time limit reached while " + doing + ".");
+        }
+        return (int) Math.min(READ_TIMEOUT_MS, leftMs);
     }
 
     static List<String> markdownNames(List<BrowseEntry> entries) {

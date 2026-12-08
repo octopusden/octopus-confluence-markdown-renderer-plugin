@@ -146,7 +146,7 @@ public class MarkdownRenderer {
     /**
      * Renders every file on its own, as if each had its own macro, one after another under a header with its path.
      * Stops once the fetched markdown exceeds {@link #MULTI_FILE_CHARS_LIMIT} (the first file is always shown) or
-     * the deadline has passed. No file is fetched once it has passed, the ones fetched by then are still shown.
+     * the deadline has passed. No file is fetched once it has passed; a file already fetched when its turn comes is still shown.
      * @param fetchers    file path -> fetcher, in display order
      * @param fileHeaders false drops the path header and the line under it, the files then follow each other with a gap
      * @param deadline    {@link System#nanoTime()} by which the view must be done, see {@link #DIRECTORY_TIMEOUT_MS}

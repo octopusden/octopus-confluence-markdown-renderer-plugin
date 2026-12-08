@@ -121,11 +121,11 @@ public class GitMarkdownFetcherTest {
     @Test
     public void reportsWhatTheServerSaid() throws Exception {
         server.respondWith(request -> new Reply(401, "{\"errors\":[{\"message\":\"bad credentials\"},{\"message\":\"again\"}]}"));
-        Exception json = assertThrows(Exception.class, () -> fetcher("README.md").isDirectory());
+        Exception json = assertThrows(Exception.class, () -> fetcher("README.md").isDirectory(inAMinute()));
         assertEquals("HTTP 401: bad credentials: again", json.getMessage());
 
         server.respondWith(request -> new Reply(502, "<html>Bad Gateway</html>"));
-        Exception html = assertThrows(Exception.class, () -> fetcher("README.md").isDirectory());
+        Exception html = assertThrows(Exception.class, () -> fetcher("README.md").isDirectory(inAMinute()));
         assertEquals("HTTP 502", html.getMessage());
     }
 
@@ -133,8 +133,8 @@ public class GitMarkdownFetcherTest {
     public void tellsADirectoryFromAFile() throws Exception {
         server.respondWith(request -> Reply.ok(request.startsWith(API + "/browse/docs?") ? "{\"type\":\"DIRECTORY\"}" : "{\"type\":\"FILE\"}"));
 
-        assertTrue(fetcher("docs").isDirectory());
-        assertFalse(fetcher("docs/a.md").isDirectory());
+        assertTrue(fetcher("docs").isDirectory(inAMinute()));
+        assertFalse(fetcher("docs/a.md").isDirectory(inAMinute()));
         assertTrue(server.requests().contains(API + "/browse/docs?at=master&type=true"));
     }
 
@@ -161,6 +161,16 @@ public class GitMarkdownFetcherTest {
 
         assertEquals("[a.md]", fetcher("docs").listMarkdownFiles(inAMinute()).toString());
         assertEquals(1, server.requests().size());
+    }
+
+    @Test
+    public void doesNotCheckThePathOnceTheDeadlineHasPassed() throws Exception {
+        server.respondWith(request -> Reply.ok("{\"type\":\"DIRECTORY\"}"));
+
+        Exception e = assertThrows(Exception.class, () -> fetcher("docs").isDirectory(System.nanoTime() - 1));
+
+        assertEquals("Time limit reached while checking the path.", e.getMessage());
+        assertTrue(server.requests().isEmpty());
     }
 
     @Test
