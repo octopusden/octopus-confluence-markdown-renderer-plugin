@@ -16,6 +16,7 @@
         <dependency>confluence.editor.actions:editor-macro-browser</dependency>
         <dependency>com.atlassian.auiplugin:ajs</dependency>
         <resource type="download" name="dynamic-fields-logic.js" location="js/dynamic-fields-logic.js"/>
+        <resource type="download" name="macro-dialog.css" location="css/macro-dialog.css"/>
     </web-resource>
 
     <rest key="mdrendered-rest-resource" path="/mdrenderer_rest" version="1.0">
@@ -35,6 +36,7 @@
     <xhtml-macro key="mdrenderer-macro"
                  name="mdrenderer-macro"
                  class="org.octopusden.octopus.cdt.mdrenderer.MarkdownRendererMacro"
+                 documentation-url="https://github.com/octopusden/octopus-confluence-markdown-renderer-plugin"
                  icon="/download/resources/${project.artifactId}/images/mdRendererIcon.png">
         <category name="formatting"/>
         <description>${project.description}</description>
@@ -63,11 +65,23 @@
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>
+            <parameter name="hideFileHeaders" type="boolean" required="false" default="false">
+                <option key="showNameInPlaceholder" value="false"/>
+                <option key="showValueInPlaceholder" value="false"/>
+            </parameter>
             <parameter name="plainUrl" type="string" required="true" default="">
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>
             <parameter name="branch" type="string" required="false" default="">
+                <option key="showNameInPlaceholder" value="false"/>
+                <option key="showValueInPlaceholder" value="false"/>
+            </parameter>
+            <parameter name="refSwitcher" type="boolean" required="false" default="false">
+                <option key="showNameInPlaceholder" value="false"/>
+                <option key="showValueInPlaceholder" value="false"/>
+            </parameter>
+            <parameter name="refFilter" type="string" required="false" default="refs/(heads|tags)/.*">
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>

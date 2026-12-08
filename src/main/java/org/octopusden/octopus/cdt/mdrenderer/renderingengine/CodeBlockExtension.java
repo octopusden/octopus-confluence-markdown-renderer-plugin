@@ -1,5 +1,9 @@
 package org.octopusden.octopus.cdt.mdrenderer.renderingengine;
 
+import com.atlassian.confluence.util.HtmlUtil;
+import com.vladsch.flexmark.util.ast.Block;
+import com.vladsch.flexmark.util.misc.Extension;
+import com.vladsch.flexmark.ast.BlockQuote;
 import com.vladsch.flexmark.ast.FencedCodeBlock;
 import com.vladsch.flexmark.ast.IndentedCodeBlock;
 import com.vladsch.flexmark.html.HtmlRenderer;
@@ -8,13 +12,9 @@ import com.vladsch.flexmark.html.renderer.NodeRenderer;
 import com.vladsch.flexmark.html.renderer.NodeRendererContext;
 import com.vladsch.flexmark.html.renderer.NodeRendererFactory;
 import com.vladsch.flexmark.html.renderer.NodeRenderingHandler;
-import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter;
-import com.vladsch.flexmark.util.ast.Block;
 import com.vladsch.flexmark.util.data.DataHolder;
 import com.vladsch.flexmark.util.data.MutableDataHolder;
-import com.vladsch.flexmark.util.misc.Extension;
 import com.vladsch.flexmark.util.sequence.BasedSequence;
-import org.apache.commons.text.StringEscapeUtils;
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -111,23 +111,24 @@ public class CodeBlockExtension implements HtmlRenderer.HtmlRendererExtension {
                 builder.append(line.toString());
             }
             String code = builder.toString();
-            // Confluence defaults to java
-            write(code, "java", htmlWriter, indentedCodeBlock);
+
+            write(code, "java", htmlWriter, indentedCodeBlock); // Confluence defaults to java
         }
 
         private void write(String code, String language, HtmlWriter htmlWriter, Block processedBlock) {
             code = removeLeadingQuoteInQuotedCode(processedBlock, code);
+
             String htmlOpen = String.format(CONFLUENCE_CODE_BLOCK_HTML_OPEN_TEMPLATE, language);
             htmlWriter.raw(htmlOpen);
             htmlWriter.openPre();
             htmlWriter.raw("\n");
-            htmlWriter.raw(StringEscapeUtils.escapeHtml4(code)); // Escaping to avoid conflict with XML tags
+            htmlWriter.raw(HtmlUtil.htmlEncode(code)); // Escaping to avoid conflict with XML tags
             htmlWriter.closePre();
             htmlWriter.raw(CONFLUENCE_CODE_BLOCK_HTML_CLOSE);
         }
 
         private String removeLeadingQuoteInQuotedCode(Block processedBlock, String code) {
-            if (processedBlock.getParent() != null && FlexmarkHtmlConverter.BLOCKQUOTE_NODE.equalsIgnoreCase(processedBlock.getParent().getNodeName())) {
+            if (processedBlock.getParent() instanceof BlockQuote) {
                 code = code.replaceAll("\n\\s*>", "\n");
             }
             return code;
