@@ -9,6 +9,9 @@ import org.octopusden.octopus.cdt.mdrenderer.TestHttpsServer.Reply;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceType;
 
+import javax.net.ssl.HttpsURLConnection;
+import java.net.Socket;
+import java.net.SocketException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -171,6 +175,52 @@ public class GitMarkdownFetcherTest {
 
         assertEquals("Time limit reached while checking the path.", e.getMessage());
         assertTrue(server.requests().isEmpty());
+    }
+
+    // each byte comes well within the read timeout, the whole answer would take 10 s
+    private static Reply slowAnswer(String json) {
+        return Reply.trickle(json.substring(0, json.length() - 1) + repeat(' ', 100) + "}", 100);
+    }
+
+    private static long millisSince(long started) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+    }
+
+    @Test
+    public void givesUpOnASlowPathCheckAtTheDeadline() throws Exception {
+        server.respondWith(request -> slowAnswer("{\"type\":\"DIRECTORY\"}"));
+        long started = System.nanoTime();
+
+        Exception e = assertThrows(GitMarkdownFetcher.TimeLimitException.class,
+                () -> fetcher("docs").isDirectory(started + TimeUnit.MILLISECONDS.toNanos(500)));
+
+        assertEquals("Time limit reached while checking the path.", e.getMessage());
+        assertTrue("took " + millisSince(started) + " ms", millisSince(started) < 3_000);
+    }
+
+    @Test
+    public void givesUpOnASlowListingAtTheDeadline() throws Exception {
+        server.respondWith(request -> slowAnswer("{\"children\":{\"values\":[],\"isLastPage\":true}}"));
+        long started = System.nanoTime();
+
+        Exception e = assertThrows(GitMarkdownFetcher.TimeLimitException.class,
+                () -> fetcher("docs").listMarkdownFiles(started + TimeUnit.MILLISECONDS.toNanos(500)));
+
+        assertEquals("Time limit reached while listing the directory.", e.getMessage());
+        assertNotNull("what the request ended with is kept", e.getCause());
+        assertTrue("took " + millisSince(started) + " ms", millisSince(started) < 3_000);
+    }
+
+    @Test
+    public void opensNoConnectionThatCouldNotBeCutOff() throws Exception {
+        GitMarkdownFetcher.CutOffSockets sockets = new GitMarkdownFetcher.CutOffSockets(HttpsURLConnection.getDefaultSSLSocketFactory());
+        sockets.cutOff();
+        Socket plain = new Socket();
+
+        // the deadline passed while connecting: no TLS over the plain socket, and no direct connection instead
+        assertThrows(SocketException.class, () -> sockets.createSocket(plain, "localhost", 443, true));
+        assertTrue(plain.isClosed());
+        assertThrows(SocketException.class, () -> sockets.createSocket("localhost", 443));
     }
 
     @Test

@@ -128,17 +128,31 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
                         String directoryCheckWarning = "";
                         // a directory view's time limit counts from here: the directory check and the listing are part of it
                         long directoryDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MarkdownRenderer.DIRECTORY_TIMEOUT_MS);
+                        boolean gaveUp = false;
                         try {
                             directory = gitMarkdownDownloader.isDirectory(directoryDeadline);
+                        } catch (GitMarkdownFetcher.TimeLimitException e) {
+                            // a server this slow would keep the page waiting once more for the file: not asked again
+                            gaveUp = true;
+                            directoryCheckWarning = "<div class=\"aui-message aui-message-warning\"><p>" + HtmlUtil.htmlEncode(e.getMessage()) + "</p></div>";
                         } catch (Exception e) {
                             // not fatal: the single-file path below reports its own error
                             directoryCheckWarning = "<div class=\"aui-message aui-message-warning\"><p>Could not check whether the path is a directory: "
                                     + HtmlUtil.htmlEncode(String.valueOf(e.getMessage())) + "</p></div>";
                         }
-                        markdown = refSwitcher + directoryCheckWarning + (directory
-                                ? renderDirectory(markdownRenderer, sourceProperties, projectKey, mainRepository, pathMdFile, branch, gitMarkdownDownloader,
-                                        !Boolean.parseBoolean(parameters.get(HIDE_FILE_HEADERS_PARM)), directoryDeadline)
-                                : markdownRenderer.fetchAndRender(gitMarkdownDownloader));
+                        String body = "";
+                        if (directory) {
+                            try {
+                                body = renderDirectory(markdownRenderer, sourceProperties, projectKey, mainRepository, pathMdFile, branch, gitMarkdownDownloader,
+                                        !Boolean.parseBoolean(parameters.get(HIDE_FILE_HEADERS_PARM)), directoryDeadline);
+                            } catch (GitMarkdownFetcher.TimeLimitException e) {
+                                // shown like a time limit of the directory check: a warning, and the ref switcher stays to pick another ref
+                                body = "<div class=\"aui-message aui-message-warning\"><p>" + HtmlUtil.htmlEncode(e.getMessage()) + "</p></div>";
+                            }
+                        } else if (!gaveUp) {
+                            body = markdownRenderer.fetchAndRender(gitMarkdownDownloader);
+                        }
+                        markdown = refSwitcher + directoryCheckWarning + body;
                         break;
                     case SUBVERSION:
                         String svnCountry = getParm(parameters, SVN_COUNTRY_PARM, SVN_COUNTRY_LABEL);

@@ -66,7 +66,7 @@ A page with a directory of markdown files downloads every file (and its images) 
 | JVM option                          | Default | Meaning                                                                                      |
 | ----------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
 | `-Dmdrenderer.fetchThreads=<n>`     | 16      | Threads that download files for all directory views together (one pool for the whole instance) |
-| `-Dmdrenderer.directoryTimeoutMs=<ms>` | 30000 | Total time of one directory view (checking the path, listing the directory, waiting for files and rendering them). When it passes, no more files are requested; the files already downloaded when their turn comes are shown, up to the first one still missing. It also caps the directory check every Git view makes, single files included |
+| `-Dmdrenderer.directoryTimeoutMs=<ms>` | 30000 | Total time of one directory view (checking the path, listing the directory, waiting for files and rendering them). When it passes, no more files are requested; the files already downloaded when their turn comes are shown, up to the first one still missing. It also caps the directory check every Git view makes, single files included: when the check alone runs out of it, the file is not requested either and only the warning is shown, so keep the limit well above the answer time of the git server |
 | `-Dmdrenderer.refsCacheMs=<ms>`     | 60000   | How long the branch / tag list of a repository and filter is kept                            |
 | `-Dmdrenderer.refFilterTimeoutMs=<ms>` | 5000 | Time limit for the Ref Filter, see [Ref switcher](#ref-switcher)                             |
 
@@ -114,6 +114,7 @@ The ref switcher and Branch work as for a single file: the files are listed on t
 - "Hide file names when path is a directory" (off by default): by default each file is shown under a header with its path and a line below it. On: the files follow each other with a gap and no headers. The checkbox is disabled while the path looks like a markdown file (`.md`, `.markdown`) and has no effect for a single file.
 - Subdirectories are not searched.
 - If the type of the path cannot be checked (e.g. no access), a warning with the reason is shown above the result and the path is rendered as a single file.
+  If the check runs out of the time limit, only the warning is shown: a server that slow would keep the page waiting a second time for the file.
 - At most 50 files are shown (a warning tells how many were skipped), and rendering stops once the fetched markdown exceeds about 3 MB or the time limit passes, see [Load limits](#load-limits).
 - Every page view asks the git server whether the path is a directory (1 request), lists it (1 request per 1000 entries), and downloads each file (1 request) and each image in it (1 request), so prefer small directories.
 - Headings keep their own ids, so files with the same heading text produce duplicate anchors on the page.

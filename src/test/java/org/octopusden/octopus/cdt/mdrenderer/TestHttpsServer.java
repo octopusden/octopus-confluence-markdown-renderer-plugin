@@ -39,14 +39,25 @@ public final class TestHttpsServer implements AutoCloseable {
     public static final class Reply {
         final int code;
         final String body;
+        final int msPerByte;
 
         public Reply(int code, String body) {
+            this(code, body, 0);
+        }
+
+        private Reply(int code, String body, int msPerByte) {
             this.code = code;
             this.body = body;
+            this.msPerByte = msPerByte;
         }
 
         public static Reply ok(String body) {
             return new Reply(200, body);
+        }
+
+        /** 200 whose body comes one byte at a time, each after the given pause. */
+        public static Reply trickle(String body, int msPerByte) {
+            return new Reply(200, body, msPerByte);
         }
     }
 
@@ -100,7 +111,19 @@ public final class TestHttpsServer implements AutoCloseable {
             exchange.sendResponseHeaders(reply.code, body.length == 0 ? -1 : body.length);
             if (body.length > 0) {
                 try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(body);
+                    if (reply.msPerByte == 0) {
+                        out.write(body);
+                    }
+                    for (int i = 0; reply.msPerByte > 0 && i < body.length; i++) {
+                        out.write(body[i]);
+                        out.flush();
+                        try {
+                            Thread.sleep(reply.msPerByte);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    }
                 }
             }
             exchange.close();

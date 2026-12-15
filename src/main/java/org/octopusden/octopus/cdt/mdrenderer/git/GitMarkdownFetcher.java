@@ -14,12 +14,16 @@ import org.octopusden.octopus.cdt.mdrenderer.renderingengine.MarkdownRenderer;
 import org.octopusden.octopus.cdt.mdrenderer.renderingengine.UrlText;
 
 import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLSocketFactory;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UnsupportedEncodingException;
+import java.net.InetAddress;
 import java.net.MalformedURLException;
+import java.net.Socket;
+import java.net.SocketException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -34,7 +38,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 public final class GitMarkdownFetcher implements IMarkdownFetcher {
@@ -65,6 +72,22 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     // shortcut: when full the cache is emptied, not trimmed; add LRU if many repos x filters are in use
     private static final int REFS_CACHE_MAX = 200;
     private static final Map<String, CachedRefs> REFS_CACHE = new ConcurrentHashMap<>();
+    // closes the connection of a request that must be done by a deadline. One daemon thread for all views, gone when idle
+    private static final ScheduledThreadPoolExecutor DEADLINE_TIMER = newDeadlineTimer();
+
+    private static ScheduledThreadPoolExecutor newDeadlineTimer() {
+        ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1, task -> {
+            Thread thread = new Thread(task, "mdrenderer-deadline");
+            thread.setContextClassLoader(GitMarkdownFetcher.class.getClassLoader());
+            thread.setDaemon(true);
+            return thread;
+        });
+        timer.setKeepAliveTime(30, TimeUnit.SECONDS);
+        timer.allowCoreThreadTimeOut(true);
+        // nearly every request is done in time: its cut-off is dropped at once, not kept until it would have run
+        timer.setRemoveOnCancelPolicy(true);
+        return timer;
+    }
     // images inlined into one markdown file, counted as they are put into the text: the same limit as for one file
     static final long IMAGES_BYTES_LIMIT = 10L * 1024 * 1024;
     private final String basicUrl;
@@ -153,6 +176,19 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         private static final long serialVersionUID = -6023227236242014753L;
         private GitMarkdownFetcherException(String message) {
             super(message);
+        }
+    }
+
+    /** A request that had to be done by a deadline was not. */
+    public static final class TimeLimitException extends GitMarkdownFetcherException {
+        private static final long serialVersionUID = 4417655128350209384L;
+        private TimeLimitException(String doing) {
+            super("Time limit reached while " + doing + ".");
+        }
+
+        private TimeLimitException(String doing, Throwable cause) {
+            this(doing);
+            initCause(cause);
         }
     }
 
@@ -245,14 +281,13 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
      */
     public boolean isDirectory(long deadline) throws Exception {
         TypeResponse response = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8") + "&type=true", TypeResponse.class,
-                timeLeftMs(deadline, "checking the path"));
+                deadline, "checking the path");
         return response != null && "DIRECTORY".equalsIgnoreCase(response.type);
     }
 
     /**
      * Markdown files directly in the configured directory (no subdirectories), README first, then by name.
-     * @param deadline {@link System#nanoTime()} by which the listing must be done: no request starts after it, and the
-     *                 timeouts of each are capped by the time left (a server sending a byte at a time can still overrun it)
+     * @param deadline {@link System#nanoTime()} by which the listing must be done, see {@link TimeLimitException}
      * @return file names, not paths
      */
     public List<String> listMarkdownFiles(long deadline) throws Exception {
@@ -260,7 +295,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         int start = 0;
         for (int i = 0; i < LIST_PAGES_LIMIT; i++) {
             BrowsePage page = getJson(browseUrl() + "?at=" + URLEncoder.encode(revision, "UTF-8")
-                    + "&start=" + start + "&limit=" + LIST_PAGE_SIZE, BrowsePage.class, timeLeftMs(deadline, "listing the directory"));
+                    + "&start=" + start + "&limit=" + LIST_PAGE_SIZE, BrowsePage.class, deadline, "listing the directory");
             if (page == null || page.children == null || page.children.values == null) {
                 break;
             }
@@ -274,10 +309,10 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     }
 
     /** Timeout for a request that must be done by the deadline: the usual one, or less when less time is left. */
-    private static int timeLeftMs(long deadline, String doing) throws GitMarkdownFetcherException {
+    private static int timeLeftMs(long deadline, String doing) throws TimeLimitException {
         long leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
         if (leftMs <= 0) {
-            throw new GitMarkdownFetcherException("Time limit reached while " + doing + ".");
+            throw new TimeLimitException(doing);
         }
         return (int) Math.min(READ_TIMEOUT_MS, leftMs);
     }
@@ -315,7 +350,10 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
      * whatever the error body looks like (Bitbucket JSON, a proxy's html page, nothing).
      */
     private HttpsURLConnection request(String url, int timeoutMs) throws Exception {
-        HttpsURLConnection connection = open(url, timeoutMs);
+        return checked(open(url, timeoutMs));
+    }
+
+    private static HttpsURLConnection checked(HttpsURLConnection connection) throws Exception {
         int responseCode = connection.getResponseCode();
         if (responseCode / 100 == 2) {
             return connection;
@@ -338,11 +376,115 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
     }
 
     private <T> T getJson(String url, Class<T> type) throws Exception {
-        return getJson(url, type, READ_TIMEOUT_MS);
+        return readJson(request(url, READ_TIMEOUT_MS), type);
     }
 
-    private <T> T getJson(String url, Class<T> type, int timeoutMs) throws Exception {
-        try (BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(request(url, timeoutMs).getInputStream(), StandardCharsets.UTF_8))) {
+    /**
+     * Gives up with a {@link TimeLimitException} when the answer is not in by the deadline. The timeouts only bound each
+     * wait for data, so a server sending a byte at a time would outlast them: the connection is closed at the deadline.
+     */
+    private <T> T getJson(String url, Class<T> type, long deadline, String doing) throws Exception {
+        int timeoutMs = timeLeftMs(deadline, doing);
+        HttpsURLConnection connection = open(url, timeoutMs);
+        CutOffSockets sockets = new CutOffSockets(connection.getSSLSocketFactory());
+        connection.setSSLSocketFactory(sockets);
+        // the connection is not kept for reuse: it would only wait in the cache, kept-alive connections are keyed by the factory
+        connection.setRequestProperty("Connection", "close");
+        AtomicBoolean cutOffDone = new AtomicBoolean();
+        // at the deadline itself: timeoutMs is capped at the usual timeout, the deadline may be further away
+        ScheduledFuture<?> cutOff = DEADLINE_TIMER.schedule(() -> {
+            cutOffDone.set(true);
+            sockets.cutOff();
+        }, deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        try {
+            return readJson(checked(connection), type);
+        } catch (Exception e) {
+            // the read timeout may fire just before the cut-off: past the deadline it is the time limit all the same
+            if (cutOffDone.get() || deadline - System.nanoTime() <= 0) {
+                // the page says only "time limit": what the request really ended with (a 401 just too late, say) goes to the log
+                LOG.info("Time limit reached while {} at {}, the request ended with: {}", doing, url, String.valueOf(e));
+                throw new TimeLimitException(doing, e);
+            }
+            throw e;
+        } finally {
+            cutOff.cancel(false);
+        }
+    }
+
+    /**
+     * TLS over a plain socket this factory keeps, so that a request can be cut off by closing that socket: a read waiting
+     * on it fails at once. Closing the connection or the TLS socket instead may wait for that read (seen on JDK 17).
+     * HttpsURLConnection takes the plain-socket route because the factory has no unconnected sockets (createSocket()).
+     */
+    static final class CutOffSockets extends SSLSocketFactory {
+        private final SSLSocketFactory tls;
+        private volatile Socket plain;
+        private volatile boolean cutOff;
+
+        CutOffSockets(SSLSocketFactory tls) {
+            this.tls = tls;
+        }
+
+        void cutOff() {
+            cutOff = true;
+            closeQuietly(plain);
+        }
+
+        private static void closeQuietly(Socket socket) {
+            try {
+                if (socket != null) {
+                    socket.close();
+                }
+            } catch (IOException ignored) {
+                // closed anyway
+            }
+        }
+
+        @Override
+        public Socket createSocket(Socket socket, String host, int port, boolean autoClose) throws IOException {
+            plain = socket;
+            if (cutOff) {
+                // the deadline passed while connecting
+                closeQuietly(socket);
+                throw new SocketException("Cut off at the deadline");
+            }
+            return tls.createSocket(socket, host, port, autoClose);
+        }
+
+        @Override
+        public String[] getDefaultCipherSuites() {
+            return tls.getDefaultCipherSuites();
+        }
+
+        @Override
+        public String[] getSupportedCipherSuites() {
+            return tls.getSupportedCipherSuites();
+        }
+
+        // HttpsURLConnection falls back to these when layering fails: that connection could not be cut off, so there is none
+        @Override
+        public Socket createSocket(String host, int port) throws IOException {
+            throw new SocketException("Not layered over a plain socket");
+        }
+
+        @Override
+        public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
+            throw new SocketException("Not layered over a plain socket");
+        }
+
+        @Override
+        public Socket createSocket(InetAddress host, int port) throws IOException {
+            throw new SocketException("Not layered over a plain socket");
+        }
+
+        @Override
+        public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
+            throw new SocketException("Not layered over a plain socket");
+        }
+    }
+
+    private static <T> T readJson(HttpsURLConnection connection, Class<T> type) throws IOException {
+        try (BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
             return GSON.fromJson(bufferedReader, type);
         }
     }
