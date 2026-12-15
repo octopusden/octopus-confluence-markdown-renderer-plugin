@@ -28,6 +28,11 @@
         <interface>com.atlassian.sal.api.pluginsettings.PluginSettingsFactory</interface>
     </component-import>
 
+    <component-import key="mdrenderer-clusterlockservice">
+        <description>Cluster-wide lock, so that two changes of the sources list do not overwrite each other</description>
+        <interface>com.atlassian.beehive.ClusterLockService</interface>
+    </component-import>
+
     <component key="mdrenderer-settingscomponent"
                class="org.octopusden.octopus.cdt.mdrenderer.parmspersistence.MarkdownRendererSettings">
         <description>Module setting the class responsible for data persistence</description>
@@ -95,9 +100,13 @@
         <description>Module setting the admin space support</description>
         <label key="Markdown Renderer"/>
         <link id="md-renderer-space-tools-id">/plugins/${project.artifactId}/manageSources.action?key=$generalUtil.urlEncode($helper.spaceKey)</link>
-        <condition class="com.atlassian.confluence.plugin.descriptor.web.conditions.SpacePermissionCondition">
-            <param name="permission">administer</param>
-        </condition>
+        <!-- a Confluence administrator manages the sources from any space (the screen lets them in too) -->
+        <conditions type="OR">
+            <condition class="com.atlassian.confluence.plugin.descriptor.web.conditions.SpacePermissionCondition">
+                <param name="permission">administer</param>
+            </condition>
+            <condition class="com.atlassian.confluence.plugin.descriptor.web.conditions.ConfluenceAdministratorCondition"/>
+        </conditions>
     </web-item>
 
     <struts key="mdrenderer-admin-space-screens">

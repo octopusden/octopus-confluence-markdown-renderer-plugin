@@ -9,18 +9,45 @@ Rendering is performed using [flexmark-java](https://github.com/vsch/flexmark-ja
 
 ### Source List Configuration
 
-The Space Admin (or user with such privileges) must be responsible for defining and maintaining the list of sources the plugin shall propose to the users.
-This list can be reached and amended through the following steps:
+The list of sources the plugin proposes to the users is kept by two kinds of administrators:
 
-1. As Space Admin, go to "Space Tools" --&gt; "Apps"
+| | Space Admin | Confluence Admin (administrator of the whole Confluence) |
+| --- | --- | --- |
+| Sees the configured sources and their status | yes | yes |
+| Adds a source | yes, but it stays **inactive** until a Confluence Admin approves it | yes, it is active at once |
+| Approves a source added by a Space Admin | no | yes |
+| Deactivates a source (and activates it again) without deleting it | no | yes |
+| Edits or deletes a source | no | yes |
+| Sees and changes the "Allow Plain URL" switch | no | yes |
+
+A source has one of three statuses:
+- **Active** -> the macro offers it and uses it.
+- **Pending approval** -> added by a Space Admin, waits for a Confluence Admin.
+- **Inactive** -> switched off by a Confluence Admin: it stays in the list with all its settings and can be activated again, but nobody can use it meanwhile.
+
+A source that is not active is not offered in the macro, and a macro that names it shows the "no longer available" message (see below) until the source is active again.
+These rules are checked by the server, not only by hiding buttons.
+
+> **Who is a Space Admin:** Confluence makes the owner of a personal space its administrator, so in practice almost every user who may create a personal space
+> can open this screen from it (Space Tools -> Apps). They see the URL, the user and the status of every source (never a password) and can submit new sources,
+> which do nothing until a Confluence Admin approves them. Keep that in mind when naming sources and technical users.
+
+The screen is reached through the following steps:
+
+1. Go to "Space Tools" --&gt; "Apps" (a Confluence Admin can use any space, also one they do not administer)
 2. In the screen select "Markdown Renderer" tab
-3. There you should see the following screen (nothing is configured yet):
+3. A Confluence Admin sees the full screen (nothing is configured yet):
 
    ![initialAdminScreen](src/main/resources/images/initialAdminScreen.png)
 
    The "Sources" card lists the sources the plugin proposes to users. "+ Add source" opens the "Add a source" form:
 
    ![addSourceScreen](src/main/resources/images/addSourceScreen.png)
+
+   A Space Admin sees the same list, but only the shortened screen: no "Approve", "Deactivate", pencil and trash can, and no "Allow Plain URL" switch.
+   The "Add a source" form is the same and its button reads "Submit for approval":
+
+   ![spaceAdminScreen](src/main/resources/images/spaceAdminScreen.png)
 
    Each source has the following parameters:
    - Name -&gt; name of the source, must be unique.
@@ -30,15 +57,22 @@ This list can be reached and amended through the following steps:
    - Password -&gt; password of the user used to connect to files repository. It is never shown again: when editing a source, leave the field empty to keep the saved password. Changing the URL requires entering the password again.
    - Raw HTML -&gt; whether HTML written in the markdown of this source is shown as text (**escaped**, the default) or rendered (**allowed**). See the note below.
 
-   In the list, the pencil replaces the source's row with the same form filled with its data ("Save changes" or "Cancel"; if a save is refused, the form stays open with what you typed),
-   and the trash can deletes the source after a confirmation.
-   The "Allow Plain URL" switch at the bottom enables the Plain URL source for users, refer to section [Plain URL Parameters](#1) for more information.
+   For a Confluence Admin, "Approve" in the row of a pending source makes it active (a notice above the list tells how many wait; check the URL, the user and Raw HTML first).
+   The pencil replaces the source's row with the same form filled with its data ("Save changes" or "Cancel"; if a save is refused, the form stays open with what you typed;
+   editing a pending or inactive source does not change its status; if someone else deleted the source while the form was open, saving adds it again as a new active source, which needs the password), and the trash can deletes the source after a confirmation.
+   "Deactivate" switches an active source off (the row turns grey and the button becomes "Activate"); a pending source is approved, not activated.
+   "Approve" works only if the source is still what the page showed: if it was deleted and added again meanwhile with another type, URL, user or Raw HTML,
+   the page asks to check it and approve again (the password is not compared: it is never shown).
+   The "Allow Plain URL" switch at the bottom (Confluence Admin only) enables the Plain URL source for users, refer to section [Plain URL Parameters](#1) for more information.
 
-> **Note:** the list of sources is shared by the whole Confluence instance, not kept per space: every Space Admin sees, edits and deletes the same sources, and every macro on every page uses them.
-> Passwords are never shown on the screen, but anyone who can change a source can point it to another server (this needs the password to be entered again), so give this privilege only to people you trust.
+> **Note:** the list of sources is shared by the whole Confluence instance, not kept per space: every Space Admin sees the same sources, and every macro on every page uses the active ones.
+> Passwords are never shown on the screen, but anyone who can change a source can point it to another server (this needs the password to be entered again), which is why only a Confluence Admin can.
+> Sources saved before the approval existed stay active.
+> Going back to a plugin version without approval makes every pending and inactive source usable again: delete the ones that must not be used first.
 > Every change on the screen is protected by a security token (XSRF), so a form on another site cannot change sources on behalf of a logged-in admin.
+> Changes are made one at a time across the cluster; if another one holds the list for more than 10 seconds, the screen says so and changes nothing.
 >
-> **Raw HTML** is decided per source, by the administrator, never in the macro on a page. A source is not one repository: the page editor picks the project, repository, branch and path
+> **Raw HTML** is decided per source, by the administrator (a Space Admin asks for it in the form, a Confluence Admin sees it as "Allowed" in the list before approving), never in the macro on a page. A source is not one repository: the page editor picks the project, repository, branch and path
 > in the macro (for Subversion the client, branch path and path), so "the markdown of this source" is everything the source's technical user can read. Allowed HTML runs as script
 > in the session of everyone who opens the page, so tick it only if you fully trust everyone who can change anything in that reach, and every page editor, who can point a macro at it.
 > For a Git source with the ref switcher that also means everyone who can push a branch matching Ref Filter.
@@ -54,7 +88,7 @@ Here is an example of a configured Sources List:
 > **Note:** when used within a page, plugin works by referencing the selected source based on its name. In case this source is renamed and/or removed, plugin will then display the following message instead:
 >
 > ```
-> Source with name[<NAME_OF_SOURCE>] no longer available. Contact Space Admin and/or pick another available source.
+> Source with name[<NAME_OF_SOURCE>] no longer available. Contact a Confluence administrator and/or pick another available source.
 > ```
 >
 > Therefore if any source starts using this name again, plugin will automatically refer to this source.
@@ -70,7 +104,7 @@ A page with a directory of markdown files downloads every file (and its images) 
 | `-Dmdrenderer.refsCacheMs=<ms>`     | 60000   | How long the branch / tag list of a repository and filter is kept                            |
 | `-Dmdrenderer.refFilterTimeoutMs=<ms>` | 5000 | Time limit for the Ref Filter, see [Ref switcher](#ref-switcher)                             |
 
-None of these is configurable in the Confluence UI: they are instance-wide, and the Sources screen is open to space administrators.
+None of these is configurable in the Confluence UI: they are instance-wide.
 
 **Why 16 threads.** The number is an estimate, not a measurement. Busy threads = directory views per second x files per view x seconds per file.
 For about 500 users and about 100 directory pages out of 1000, assuming 10 pages viewed per user per hour (about 1.4 views per second, 10% of them directories),
@@ -221,4 +255,14 @@ docker compose up -d          # Confluence 8.5.4 + Postgres, http://localhost:80
 scripts/confluence-timebomb-license.sh --print-key   # paste into the setup wizard's license step
 ```
 
-After the wizard, create `confluence-test-admin.env` (git-ignored) with `CONFLUENCE_ADMIN_USER=` and `CONFLUENCE_ADMIN_PASSWORD=`, then run `scripts/confluence-timebomb-license.sh` every time the 3-hour Atlassian timebomb license expires (the site turns read-only).
+After the wizard, create `confluence-test.env` (git-ignored) with `CONFLUENCE_ADMIN_USER=` and `CONFLUENCE_ADMIN_PASSWORD=` (the admin of the wizard),
+and `E2E_SPACE_ADMIN_PASSWORD=`, `E2E_USER_PASSWORD=`, `E2E_CONFLUENCE_ADMIN_PASSWORD=` (any values: the passwords the e2e script below gives the users it creates), then run `scripts/confluence-timebomb-license.sh` every time the 3-hour Atlassian timebomb license expires (the site turns read-only).
+
+Install the plugin with `mvn package` and "Manage apps" --&gt; "Upload app" (`target/markdown-renderer-plugin-1.0-SNAPSHOT.jar`). Then
+`scripts/confluence-test-sources-approval.sh` checks the roles of the Sources screen on that instance with real requests: it creates the users `e2e-spaceadmin`, `e2e-user` and `e2e-confadmin`
+(a Confluence Admin through the group `e2e-admins`, with no right in the space, who must still reach the screen; taken out of the group at the end), adds a source as the Space Admin, tries the forbidden actions, approves it, deactivates and activates it as the Confluence Admin and removes it (the space is `MDR`, or set `SPACE_KEY`).
+The addresses and names it uses are at the top of the script.
+
+The pictures of the Sources screen in this README are made by `scripts/take-screenshots.sh` (node and Chrome are needed, run the script above once first so that its users exist):
+it fills the instance with the abstract sample data defined in `scripts/screenshots/take-screenshots.js`, shoots the screen as each role sees it and removes the sample data again.
+Look at every picture afterwards: nothing real (customer codes, real hosts, personal names) may be on it.

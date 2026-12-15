@@ -73,7 +73,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
         SourceProperties sourceProperties = markdownRendererSettings.getDeserializedSourcesMap().get(sourceName);
 
         if (sourceProperties == null) {
-            markdown = "Source with name[" + HtmlUtil.htmlEncode(sourceName) + "] no longer available. Contact Space Admin and/or pick another available source.";
+            markdown = "Source with name[" + HtmlUtil.htmlEncode(sourceName) + "] no longer available. Contact a Confluence administrator and/or pick another available source.";
         } else {
             try {
                 String branch, projectKey, pathMdFile;

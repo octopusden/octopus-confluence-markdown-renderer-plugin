@@ -11,5 +11,9 @@
 *.zip
 dependency-reduced-pom.xml
 
-# local Confluence admin credentials
+# local test Confluence credentials (the old name too, so a file left under it is not committed)
+confluence-test.env
 confluence-test-admin.env
+
+# screenshot script dependencies
+/scripts/screenshots/node_modules/

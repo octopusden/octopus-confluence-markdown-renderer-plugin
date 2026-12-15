@@ -26,7 +26,7 @@ import static org.junit.Assert.assertTrue;
 public class MarkdownRendererMacroTest {
     @Test
     public void escapesSourceNameOfMissingSource() {
-        MarkdownRendererSettings noSources = new MarkdownRendererSettings(null) {
+        MarkdownRendererSettings noSources = new MarkdownRendererSettings(null, null) {
             @Override
             public Map<String, SourceProperties> getDeserializedSourcesMap() {
                 return Collections.emptyMap();
@@ -83,7 +83,7 @@ public class MarkdownRendererMacroTest {
     }
 
     private String render(Map<String, String> extra, String requestedRef) {
-        MarkdownRendererSettings settings = new MarkdownRendererSettings(null) {
+        MarkdownRendererSettings settings = new MarkdownRendererSettings(null, null) {
             @Override
             public Map<String, SourceProperties> getDeserializedSourcesMap() {
                 return Collections.singletonMap("git", new SourceProperties(SourceType.GIT, server.url(), "user", "pwd", allowRawHtml));

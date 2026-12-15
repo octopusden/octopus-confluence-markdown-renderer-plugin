@@ -53,4 +53,25 @@ public class SourcePropertiesTest {
 
         assertTrue(new SourceProperties(json).isAllowRawHtml());
     }
+
+    @Test
+    public void approvalIsKeptAndALegacyRecordStaysActive() {
+        assertTrue(new SourceProperties(SourceType.GIT, "https://x", "u", "p").isApproved());
+        assertTrue("saved before approval existed", new SourceProperties("{\"sourceType\":\"GIT\",\"sourceUrl\":\"https://x\"}").isApproved());
+        assertFalse(new SourceProperties(new Gson().toJson(new SourceProperties(SourceType.GIT, "https://x", "u", "p", false, false))).isApproved());
+        assertTrue(new SourceProperties(new Gson().toJson(new SourceProperties(SourceType.GIT, "https://x", "u", "p", false, true))).isApproved());
+        assertFalse("an unreadable value does not activate", new SourceProperties("{\"sourceType\":\"GIT\",\"approved\":{\"a\":1}}").isApproved());
+    }
+
+    @Test
+    public void aSourceCanBeSwitchedOffAndALegacyRecordIsOn() {
+        assertTrue(new SourceProperties(SourceType.GIT, "https://x", "u", "p").isUsable());
+        assertTrue("saved before the switch existed", new SourceProperties("{\"sourceType\":\"GIT\",\"sourceUrl\":\"https://x\"}").isEnabled());
+        SourceProperties off = new SourceProperties(SourceType.GIT, "https://x", "u", "p", false, true, false);
+        SourceProperties read = new SourceProperties(new Gson().toJson(off));
+        assertFalse(read.isEnabled());
+        assertTrue(read.isApproved());
+        assertFalse(read.isUsable());
+        assertFalse("an unreadable value does not switch it on", new SourceProperties("{\"sourceType\":\"GIT\",\"enabled\":\"x\"}").isEnabled());
+    }
 }
