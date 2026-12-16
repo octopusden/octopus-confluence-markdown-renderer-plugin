@@ -9,6 +9,7 @@ import org.junit.Test;
 import org.octopusden.octopus.cdt.mdrenderer.TestHttpsServer.Reply;
 import org.octopusden.octopus.cdt.mdrenderer.parmspersistence.MarkdownRendererSettings;
 import org.octopusden.octopus.cdt.mdrenderer.git.GitMarkdownFetcher;
+import org.octopusden.octopus.cdt.mdrenderer.renderingengine.MarkdownRenderer;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceType;
 
@@ -45,6 +46,7 @@ public class MarkdownRendererMacroTest {
             + "{\"id\":\"refs/heads/feature\",\"displayId\":\"feature\"}]}";
     private TestHttpsServer server;
     private boolean allowRawHtml;
+    private long directoryTimeoutMs = MarkdownRenderer.DIRECTORY_TIMEOUT_MS;
 
     @Before
     public void startServer() throws Exception {
@@ -104,7 +106,9 @@ public class MarkdownRendererMacroTest {
         parameters.put("pathToMarkdownFile", "README.md");
         parameters.put("refSwitcher", "true");
         parameters.putAll(extra);
-        return new MarkdownRendererMacro(settings).execute(parameters, null, context);
+        MarkdownRendererMacro macro = new MarkdownRendererMacro(settings);
+        macro.directoryTimeoutMs = directoryTimeoutMs;
+        return macro.execute(parameters, null, context);
     }
 
     private boolean askedFor(String ref) {
@@ -226,5 +230,48 @@ public class MarkdownRendererMacroTest {
         assertFalse("the long ref is not offered", html.contains(">long</option>"));
         assertTrue(html.contains("Picked</h1>"));
         assertTrue(askedFor("refs%2Fheads%2Ffeature"));
+    }
+
+    /** An answer that takes over 10 s: one byte every 100 ms. */
+    private static Reply slowAnswer(String json) {
+        StringBuilder padded = new StringBuilder(json.substring(0, json.length() - 1));
+        for (int i = 0; i < 100; i++) {
+            padded.append(' ');
+        }
+        return Reply.trickle(padded.append('}').toString(), 100);
+    }
+
+    private boolean askedForAnyFile() {
+        return server.requests().stream().anyMatch(request -> request.startsWith(API + "/raw/"));
+    }
+
+    @Test
+    public void aDirectoryCheckOutOfTimeDoesNotFetchTheFileInstead() {
+        bitbucket(request -> request.contains("type=true") ? slowAnswer("{\"type\":\"FILE\"}") : null, "# Body");
+        directoryTimeoutMs = 500;
+
+        String html = render(Collections.<String, String>emptyMap(), null);
+
+        assertTrue(html, html.contains("Time limit reached while checking the path."));
+        assertFalse("the same server is not asked again for the file", askedForAnyFile());
+        assertFalse(html.contains("Body</h1>"));
+        assertTrue("the ref switcher stays", html.contains(">feature</option>"));
+    }
+
+    @Test
+    public void aListingOutOfTimeKeepsTheRefSwitcher() {
+        bitbucket(request -> {
+            if (request.startsWith(API + "/browse/docs?") && request.contains("type=true")) {
+                return Reply.ok("{\"type\":\"DIRECTORY\"}");
+            }
+            return request.startsWith(API + "/browse/docs?") ? slowAnswer("{\"children\":{\"values\":[],\"isLastPage\":true}}") : null;
+        }, "# Body");
+        directoryTimeoutMs = 500;
+
+        String html = render(Collections.singletonMap("pathToMarkdownFile", "docs"), null);
+
+        assertTrue(html, html.contains("Time limit reached while listing the directory."));
+        assertFalse(askedForAnyFile());
+        assertTrue("the ref switcher stays to pick another ref", html.contains(">feature</option>"));
     }
 }

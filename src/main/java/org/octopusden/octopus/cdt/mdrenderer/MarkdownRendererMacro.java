@@ -50,6 +50,8 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
     private static final int DIRECTORY_FILES_LIMIT = 50;
 
     private final MarkdownRendererSettings markdownRendererSettings;
+    // not final: tests shorten it to reach the time limit branches without waiting for the real one
+    long directoryTimeoutMs = MarkdownRenderer.DIRECTORY_TIMEOUT_MS;
 
     @Inject
     public MarkdownRendererMacro(MarkdownRendererSettings markdownRendererSettings) {
@@ -127,7 +129,7 @@ public class MarkdownRendererMacro implements Macro, EditorImagePlaceholder {
                         boolean directory = false;
                         String directoryCheckWarning = "";
                         // a directory view's time limit counts from here: the directory check and the listing are part of it
-                        long directoryDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MarkdownRenderer.DIRECTORY_TIMEOUT_MS);
+                        long directoryDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(directoryTimeoutMs);
                         boolean gaveUp = false;
                         try {
                             directory = gitMarkdownDownloader.isDirectory(directoryDeadline);

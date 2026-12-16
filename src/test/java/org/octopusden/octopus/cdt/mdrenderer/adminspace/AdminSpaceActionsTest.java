@@ -326,11 +326,11 @@ public class AdminSpaceActionsTest {
         String denied = "Only a Confluence administrator can edit, delete, approve or deactivate sources and change the Plain URL setting.";
 
         for (String rqAction : new String[]{"delete", "approve", "deactivate", "activate", "savePlainUrlChoice"}) {
-            send("POST", true, "rqAction", rqAction, "pickedKey", "pending", "shown", "GIT|https://x|u|false", "isChecked", "true");
+            send("POST", true, "rqAction", rqAction, "pickedKey", "pending", "shown", "[\"GIT\",\"https://x\",\"u\",false]", "isChecked", "true");
             assertEquals(rqAction, denied, action.getErrMessage());
             assertTrue(rqAction + " changed nothing", stored.containsKey("pending") && !stored.get("pending").isApproved());
             // the approved source is the target of (de)activation: it must not move either
-            send("POST", true, "rqAction", rqAction, "pickedKey", "git", "shown", "GIT|https://git.example.com|user|false", "isChecked", "true");
+            send("POST", true, "rqAction", rqAction, "pickedKey", "git", "shown", "[\"GIT\",\"https://git.example.com\",\"user\",false]", "isChecked", "true");
             assertEquals(rqAction, denied, action.getErrMessage());
             assertTrue(rqAction + " left git alone", stored.containsKey("git") && stored.get("git").isUsable());
         }
@@ -345,7 +345,7 @@ public class AdminSpaceActionsTest {
     public void aConfluenceAdminApprovesAPendingSource() {
         stored.put("pending", new SourceProperties(SourceType.GIT, "https://x", "u", "p", false, false));
 
-        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", "GIT|https://x|u|false");
+        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", "[\"GIT\",\"https://x\",\"u\",false]");
 
         assertTrue(stored.get("pending").isApproved());
         assertEquals("p", stored.get("pending").getSourcePassword());
@@ -427,7 +427,7 @@ public class AdminSpaceActionsTest {
     public void aStalePageCannotApproveAnotherSourceThatTookTheName() {
         stored.put("pending", new SourceProperties(SourceType.GIT, "https://evil.example.com", "u", "p", true, false));
 
-        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", "GIT|https://x|u|false");
+        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", "[\"GIT\",\"https://x\",\"u\",false]");
         assertFalse(stored.get("pending").isApproved());
         assertTrue(action.getErrMessage().startsWith("The source changed"));
 
@@ -436,7 +436,14 @@ public class AdminSpaceActionsTest {
 
         // the same address, user and Raw HTML, but another type than the page showed
         stored.put("pending", new SourceProperties(SourceType.SUBVERSION, "https://x", "u", "p", false, false));
-        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", "GIT|https://x|u|false");
+        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", "[\"GIT\",\"https://x\",\"u\",false]");
+        assertFalse(stored.get("pending").isApproved());
+        assertTrue(action.getErrMessage().startsWith("The source changed"));
+
+        // a separator moved from the user into the URL is another source, not the one shown
+        stored.put("pending", new SourceProperties(SourceType.GIT, "https://x|reader", "writer", "p", false, false));
+        String shown = action.fingerprint(new SourceProperties(SourceType.GIT, "https://x", "reader|writer", "p", false, false));
+        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", shown);
         assertFalse(stored.get("pending").isApproved());
         assertTrue(action.getErrMessage().startsWith("The source changed"));
     }
@@ -446,7 +453,7 @@ public class AdminSpaceActionsTest {
         stored.put("pending", new SourceProperties(SourceType.GIT, "https://x", "u", "p", false, false));
         meanwhile = () -> stored.put("other", new SourceProperties(SourceType.GIT, "https://other.example.com", "u", "p"));
 
-        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", "GIT|https://x|u|false");
+        send("POST", true, "rqAction", "approve", "pickedKey", "pending", "shown", "[\"GIT\",\"https://x\",\"u\",false]");
 
         assertTrue(stored.get("pending").isApproved());
         assertTrue("read inside the lock, so the other change is not overwritten", stored.containsKey("other"));

@@ -163,11 +163,11 @@ check "the forged requests did not approve it" row_status "$WORK/a2.html" e2e-so
 check "Confluence admin: sees the notice and the Approve button" bash -c "grep -q 'waiting for your approval' '$WORK/a2.html' && grep -q 'value=\"approve\"' '$WORK/a2.html'"
 # what the Approve form of e2e-source carries (other sources of the instance may be waiting too)
 shown="$(python3 -c 'import html,re,sys; m = re.search(r"name=\"shown\" value=\"([^\"]*)\"(?:(?!</form>).)*?name=\"pickedKey\" value=\"e2e-source\"", open(sys.argv[1]).read(), re.S); print(html.unescape(m.group(1)) if m else "")' "$WORK/a2.html")"
-post "$ADMIN" "$(token "$WORK/a2.html")" "$WORK/a3stale.html" rqAction=approve pickedKey=e2e-source "shown=GIT|$OTHER_URL|u|false"
+post "$ADMIN" "$(token "$WORK/a2.html")" "$WORK/a3stale.html" rqAction=approve pickedKey=e2e-source "shown=[\"GIT\",\"$OTHER_URL\",\"u\",false]"
 check "Confluence admin: a stale Approve is refused" refused "$WORK/a3stale.html" "The source changed"
 # what the page showed with only the type changed: refused only while the type is part of what is compared
-post "$ADMIN" "$(token "$WORK/a2.html")" "$WORK/a3type.html" rqAction=approve pickedKey=e2e-source "shown=${shown/#GIT|/SUBVERSION|}"
-check "Confluence admin: a stale Approve of another type is refused" bash -c "[[ '$shown' == GIT\|* ]] && grep -Eq 'id=\"errMsg\"[^>]*>The source changed' '$WORK/a3type.html'"
+post "$ADMIN" "$(token "$WORK/a2.html")" "$WORK/a3type.html" rqAction=approve pickedKey=e2e-source "shown=${shown/#\[\"GIT\"/[\"SUBVERSION\"}"
+check "Confluence admin: a stale Approve of another type is refused" bash -c "[[ '$shown' == '[\"GIT\",'* ]] && grep -Eq 'id=\"errMsg\"[^>]*>The source changed' '$WORK/a3type.html'"
 post "$ADMIN" "$(token "$WORK/a2.html")" "$WORK/a3.html" rqAction=approve pickedKey=e2e-source "shown=$shown"
 check "Confluence admin: the source is Active after approval" row_status "$WORK/a3.html" e2e-source Active
 check "approved: offered in the macro dialog" bash -c "sources_list '$ADMIN' | grep -q e2e-source"

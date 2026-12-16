@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 import static org.junit.Assert.assertEquals;
@@ -182,31 +183,48 @@ public class GitMarkdownFetcherTest {
         return Reply.trickle(json.substring(0, json.length() - 1) + repeat(' ', 100) + "}", 100);
     }
 
+    /** Answers every request slowly; returns when the last request reached the server, 0 while none has. */
+    private AtomicLong slowServer(String json) {
+        AtomicLong received = new AtomicLong();
+        server.respondWith(request -> {
+            received.set(System.nanoTime());
+            return slowAnswer(json);
+        });
+        return received;
+    }
+
+    /** The request was sent in time, so it was the slow answer that ran into the deadline, not a slow connection. */
+    private static void assertReceivedBefore(AtomicLong received, long deadline) {
+        assertTrue("the request reached the server before the deadline", received.get() != 0 && received.get() - deadline < 0);
+    }
+
     private static long millisSince(long started) {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
     }
 
     @Test
     public void givesUpOnASlowPathCheckAtTheDeadline() throws Exception {
-        server.respondWith(request -> slowAnswer("{\"type\":\"DIRECTORY\"}"));
+        AtomicLong received = slowServer("{\"type\":\"DIRECTORY\"}");
         long started = System.nanoTime();
+        long deadline = started + TimeUnit.MILLISECONDS.toNanos(500);
 
-        Exception e = assertThrows(GitMarkdownFetcher.TimeLimitException.class,
-                () -> fetcher("docs").isDirectory(started + TimeUnit.MILLISECONDS.toNanos(500)));
+        Exception e = assertThrows(GitMarkdownFetcher.TimeLimitException.class, () -> fetcher("docs").isDirectory(deadline));
 
         assertEquals("Time limit reached while checking the path.", e.getMessage());
+        assertReceivedBefore(received, deadline);
         assertTrue("took " + millisSince(started) + " ms", millisSince(started) < 3_000);
     }
 
     @Test
     public void givesUpOnASlowListingAtTheDeadline() throws Exception {
-        server.respondWith(request -> slowAnswer("{\"children\":{\"values\":[],\"isLastPage\":true}}"));
+        AtomicLong received = slowServer("{\"children\":{\"values\":[],\"isLastPage\":true}}");
         long started = System.nanoTime();
+        long deadline = started + TimeUnit.MILLISECONDS.toNanos(500);
 
-        Exception e = assertThrows(GitMarkdownFetcher.TimeLimitException.class,
-                () -> fetcher("docs").listMarkdownFiles(started + TimeUnit.MILLISECONDS.toNanos(500)));
+        Exception e = assertThrows(GitMarkdownFetcher.TimeLimitException.class, () -> fetcher("docs").listMarkdownFiles(deadline));
 
         assertEquals("Time limit reached while listing the directory.", e.getMessage());
+        assertReceivedBefore(received, deadline);
         assertNotNull("what the request ended with is kept", e.getCause());
         assertTrue("took " + millisSince(started) + " ms", millisSince(started) < 3_000);
     }

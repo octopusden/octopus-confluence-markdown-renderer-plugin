@@ -4,6 +4,7 @@ import com.atlassian.confluence.spaces.actions.SpaceAdminAction;
 import com.atlassian.confluence.util.HtmlUtil;
 import com.atlassian.xwork.SimpleXsrfTokenGenerator;
 import com.atlassian.xwork.XsrfTokenGenerator;
+import com.google.gson.Gson;
 import org.octopusden.octopus.cdt.mdrenderer.parmspersistence.MarkdownRendererSettings;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceType;
@@ -77,9 +78,10 @@ public class AdminSpaceActions extends SpaceAdminAction {
     /**
      * What the approver was shown, sent back with "Approve": a stale page must not approve another source that took the name meanwhile
      * (deleted by someone else, then added again by a space admin). Everything the row shows, the password is not: it would land in the page.
+     * A JSON array, not joined text: a separator inside a field (a "|" in the URL or the user) must not make two sources look alike.
      */
     public String fingerprint(SourceProperties source) {
-        return source.getSourceType() + "|" + source.getSourceUrl() + "|" + source.getSourceUsername() + "|" + source.isAllowRawHtml();
+        return new Gson().toJson(Arrays.asList(source.getSourceType(), source.getSourceUrl(), source.getSourceUsername(), source.isAllowRawHtml()));
     }
 
     /** Sources waiting for approval, for the notice a Confluence administrator sees. */
