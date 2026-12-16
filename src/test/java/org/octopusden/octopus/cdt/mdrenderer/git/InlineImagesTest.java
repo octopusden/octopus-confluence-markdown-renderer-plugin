@@ -144,4 +144,65 @@ public class InlineImagesTest {
 
         assertEquals(1, calls.size());
     }
+
+    @Test
+    public void inlinesReferenceImagesThroughTheirDefinition() {
+        String markdown = "![a][logo] and ![b][Logo] and [a link][other]\n\n[logo]: img/logo.png \"t\"\n[other]: other.png\n";
+
+        String result = GitMarkdownFetcher.inlineImages(markdown, "docs", source);
+
+        assertEquals("![a][logo] and ![b][Logo] and [a link][other]\n\n[logo]: data:image/png;base64,eA== \"t\"\n[other]: other.png\n", result);
+        assertEquals("loaded once for both images, the link's definition is left alone", "[docs/img/logo.png]", requested.toString());
+    }
+
+    @Test
+    public void inlinesADefinitionThatComesBeforeItsImage() {
+        String result = GitMarkdownFetcher.inlineImages("[logo]: logo.png\n\n![a][logo] ![b](b.png)\n", "", source);
+
+        assertEquals("[logo]: data:image/png;base64,eA==\n\n![a][logo] ![b](data:image/png;base64,eA==)\n", result);
+        assertEquals("[/logo.png, /b.png]", requested.toString());
+    }
+
+    @Test
+    public void requestsThePathTheRendererWouldLinkTo() {
+        String result = GitMarkdownFetcher.inlineImages("![a](my%20file.png) ![b](img\\_1.png) ![c](<pics/c.png>)", "", source);
+
+        assertEquals("![a](data:image/png;base64,eA==) ![b](data:image/png;base64,eA==) ![c](<data:image/png;base64,eA==>)", result);
+        assertEquals("[/my file.png, /img_1.png, /pics/c.png]", requested.toString());
+    }
+
+    @Test
+    public void dropsTheQueryAndKeepsTheFragment() {
+        String result = GitMarkdownFetcher.inlineImages("![a](a.png?raw=true) ![b](b.png#top) ![c](#only-anchor)", "", source);
+
+        assertEquals("![a](data:image/png;base64,eA==) ![b](data:image/png;base64,eA==#top) ![c](#only-anchor)", result);
+        assertEquals("[/a.png, /b.png]", requested.toString());
+    }
+
+    @Test
+    public void decodesPercentEscapesAsUtf8AndKeepsAnEncodedBackslash() {
+        String result = GitMarkdownFetcher.inlineImages("![a](caf%C3%A9.png) ![b](a%5Cb.png) ![c](win\\dir.png) ![d](100%.png) ![e](100%25%20off%.png)", "", source);
+
+        assertFalse(result, result.contains(".png)"));
+        assertEquals("[/caf\u00e9.png, /a\\b.png, /win/dir.png, /100%.png, /100% off%.png]", requested.toString());
+    }
+
+    @Test
+    public void keepsTheFragmentOfAnInlinedImage() {
+        String result = GitMarkdownFetcher.inlineImages("![x](map.svg#detail)", "", source);
+
+        assertEquals("![x](data:image/svg+xml;base64,eA==#detail)", result);
+        assertEquals("[/map.svg]", requested.toString());
+        // the fragment as the renderer reads it, and only one that is safe to write back as it is
+        assertEquals("![x](data:image/svg+xml;base64,eA==#detail) ![y](data:image/svg+xml;base64,eA==#detail) ![z](data:image/svg+xml;base64,eA==)",
+                GitMarkdownFetcher.inlineImages("![x](map&#46;svg#detail) ![y](map.svg&num;detail) ![z](map.svg#a\\)b)", "", source));
+    }
+
+    @Test
+    public void leavesADefinitionThatALinkUsesToo() {
+        String markdown = "![x][r] [open][r]\n\n[r]: a.png\n";
+
+        assertEquals("the link must not point to the image data", markdown, GitMarkdownFetcher.inlineImages(markdown, "", source));
+        assertTrue(requested.isEmpty());
+    }
 }

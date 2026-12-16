@@ -4,8 +4,13 @@ import com.atlassian.confluence.util.HtmlUtil;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.vladsch.flexmark.ast.Image;
+import com.vladsch.flexmark.ast.ImageRef;
+import com.vladsch.flexmark.ast.LinkRef;
+import com.vladsch.flexmark.ast.Reference;
+import com.vladsch.flexmark.util.ast.Document;
 import com.vladsch.flexmark.util.ast.Node;
 import com.vladsch.flexmark.util.sequence.BasedSequence;
+import com.vladsch.flexmark.util.sequence.Escaping;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.octopusden.octopus.cdt.mdrenderer.sourcedefinition.SourceProperties;
@@ -26,6 +31,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.URI;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -33,19 +39,24 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class GitMarkdownFetcher implements IMarkdownFetcher {
     // http://..., data:..., //host/..., #anchor: nothing to load from the repository
+    private static final Pattern PERCENT_RUN = Pattern.compile("(%[0-9A-Fa-f]{2})+");
+    private static final Pattern PLAIN_FRAGMENT = Pattern.compile("#[A-Za-z0-9._~:@!$*+,;=/?-]*");
     private static final Pattern NOT_RELATIVE = Pattern.compile("^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#)");
     private static final Map<String, String> IMAGE_TYPES = new HashMap<>();
     static {
@@ -546,30 +557,49 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         }
         List<BasedSequence> urls = new ArrayList<>();
         try {
+            Document document = (Document) MarkdownRenderer.parse(fileText);
+            // a reference image (![a][ref]) takes its path from the definition ([ref]: path), which is rewritten once however often it is used.
+            // shortcut: a definition that a link uses too is left alone (the link would point to the data), rewrite each image use if that matters
+            Set<Reference> imageReferences = Collections.newSetFromMap(new IdentityHashMap<>());
+            Set<Reference> linkReferences = Collections.newSetFromMap(new IdentityHashMap<>());
             // iterative walk: deeply nested markdown does not recurse here
-            for (Node node : MarkdownRenderer.parse(fileText).getDescendants()) {
+            for (Node node : document.getDescendants()) {
+                if (node.getAncestorOfType(Image.class, ImageRef.class) != null) {
+                    // an image in the alt text of another one: alt text is shown as text
+                    continue;
+                }
                 if (node instanceof Image) {
                     urls.add(((Image) node).getUrl());
+                } else if (node instanceof ImageRef) {
+                    imageReferences.add(((ImageRef) node).getReferenceNode(document));
+                } else if (node instanceof LinkRef) {
+                    linkReferences.add(((LinkRef) node).getReferenceNode(document));
+                }
+            }
+            for (Reference reference : imageReferences) {
+                if (reference != null && !linkReferences.contains(reference)) {
+                    urls.add(reference.getUrl());
                 }
             }
         } catch (StackOverflowError e) {
             // the renderer fails on this markdown as well and says why
             return fileText;
         }
+        // the definitions may come before or after the images: the text is rewritten front to back
+        urls.sort(Comparator.comparingInt(BasedSequence::getStartOffset));
         StringBuilder markdownBuilder = new StringBuilder();
         Map<String, byte[]> loaded = new HashMap<>(); // image path -> content, null if it cannot be loaded
         long inlinedBytes = 0;
 
         int cursor = 0;
         for (BasedSequence url : urls) {
-            if (url.getStartOffset() < cursor) {
-                // an image in the alt text of another one, which comes first: alt text is shown as text
-                continue;
-            }
             markdownBuilder.append(fileText, cursor, url.getStartOffset());
             String rawPath = url.toString();
-            String relativePath = rawPath.replace('\\', '/');
-            String mimeType = NOT_RELATIVE.matcher(relativePath).find() ? null : IMAGE_TYPES.get(extension(relativePath));
+            // the path the renderer would link to: backslash escapes and %XX undone, ?query and #fragment are not part of the file.
+            // A backslash left after unescaping is a Windows separator; an encoded one (%5C) is part of the name
+            String unescaped = Escaping.unescapeString(rawPath);
+            String relativePath = percentDecode(unescaped.split("[?#]", 2)[0].replace('\\', '/'));
+            String mimeType = NOT_RELATIVE.matcher(unescaped).find() ? null : IMAGE_TYPES.get(extension(relativePath));
             String replacement = rawPath;
             if (mimeType != null) {
                 String imagePath = imageBasicPath + (relativePath.startsWith("/") ? relativePath : "/" + relativePath);
@@ -594,13 +624,22 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
                 byte[] image = loaded.get(imagePath);
                 if (image != null && inlinedBytes + image.length <= IMAGES_BYTES_LIMIT) {
                     inlinedBytes += image.length;
-                    replacement = "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(image);
+                    // the fragment stays (it can pick a view of an SVG), if it can be written into markdown as it is
+                    int hash = unescaped.indexOf('#');
+                    String fragment = hash < 0 ? "" : unescaped.substring(hash);
+                    replacement = "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(image)
+                            + (PLAIN_FRAGMENT.matcher(fragment).matches() ? fragment : "");
                 }
             }
             markdownBuilder.append(replacement);
             cursor = url.getEndOffset();
         }
         return markdownBuilder.append(fileText.substring(cursor)).toString();
+    }
+
+    /** Each run of %XX as UTF-8 bytes; a "%" that starts no such sequence is part of the name. */
+    private static String percentDecode(String path) {
+        return PERCENT_RUN.matcher(path).replaceAll(run -> Matcher.quoteReplacement(URLDecoder.decode(run.group(), StandardCharsets.UTF_8)));
     }
 
     private static String extension(String path) {

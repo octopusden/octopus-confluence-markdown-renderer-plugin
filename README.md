@@ -211,6 +211,8 @@ Images can be embedded in two ways:
 
 - Through their direct base64 string representation.
 - Through their relative path to the markdown file being rendered (Git only; `png`, `jpg`, `jpeg`, `gif`, `svg` and `webp`). Absolute addresses are left as they are.
+  Inline images (`![alt](pics/a.png)`) and reference images (`![alt][logo]` with `[logo]: pics/a.png`) both work, except a reference that a link uses too.
+  The path is read as markdown reads it: `%XX` (UTF-8) and backslash escapes are decoded, a `?query` is dropped, a `#fragment` is kept (it can pick an SVG view).
 
 A markdown file larger than 10 MB is not loaded, whatever the source (for Git this also applies to an image).
 Images of one markdown file are embedded up to 10 MB in total, each image is loaded once however often it is used; the images over that limit keep their path.
