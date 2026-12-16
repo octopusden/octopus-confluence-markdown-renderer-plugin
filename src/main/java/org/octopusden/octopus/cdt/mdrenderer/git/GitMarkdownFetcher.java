@@ -39,6 +39,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -594,6 +595,10 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
         StringBuilder markdownBuilder = new StringBuilder();
         Map<String, byte[]> loaded = new HashMap<>(); // image path -> content, null if it cannot be loaded
         long inlinedBytes = 0;
+        // image path -> size of an image dropped because its repeats did not fit: not kept in memory, loaded again only for a use that fits
+        Map<String, Integer> tooOftenShown = new HashMap<>();
+        // images inlined at least once: already within the budget, so kept for the next use whether or not that one fits
+        Set<String> inlined = new HashSet<>();
 
         int cursor = 0;
         for (BasedSequence url : urls) {
@@ -608,18 +613,17 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
             if (mimeType != null) {
                 int times = uses.getOrDefault(url, 1);
                 String imagePath = imageBasicPath + (relativePath.startsWith("/") ? relativePath : "/" + relativePath);
-                if (!loaded.containsKey(imagePath)) {
+                Integer droppedSize = tooOftenShown.get(imagePath);
+                boolean mayFit = droppedSize == null || inlinedBytes + (long) droppedSize * times <= IMAGES_BYTES_LIMIT;
+                if (!loaded.containsKey(imagePath) && mayFit) {
                     byte[] image = null;
                     // a cancelled directory view interrupts its worker: no more requests then
                     if (inlinedBytes < IMAGES_BYTES_LIMIT && !Thread.currentThread().isInterrupted()) {
                         try {
                             image = images.get(imagePath);
-                            if (image != null && inlinedBytes + (long) image.length * times > IMAGES_BYTES_LIMIT) {
-                                if (inlinedBytes + image.length > IMAGES_BYTES_LIMIT) {
-                                    // does not fit even once: nothing more is loaded
-                                    inlinedBytes = IMAGES_BYTES_LIMIT;
-                                }
-                                // only its repeats do not fit: smaller images after it still may. Not kept in memory either way
+                            if (image != null && inlinedBytes + image.length > IMAGES_BYTES_LIMIT) {
+                                // does not fit even once: nothing more is loaded, and the image is not kept in memory
+                                inlinedBytes = IMAGES_BYTES_LIMIT;
                                 image = null;
                             }
                         } catch (Exception e) {
@@ -630,7 +634,14 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
                     loaded.put(imagePath, image);
                 }
                 byte[] image = loaded.get(imagePath);
-                if (image != null && inlinedBytes + (long) image.length * times <= IMAGES_BYTES_LIMIT) {
+                if (image != null && inlinedBytes + (long) image.length * times > IMAGES_BYTES_LIMIT) {
+                    if (!inlined.contains(imagePath)) {
+                        // fits once but not as often as it is shown here: another use of the file may still fit
+                        tooOftenShown.put(imagePath, image.length);
+                        loaded.remove(imagePath);
+                    }
+                } else if (image != null) {
+                    inlined.add(imagePath);
                     inlinedBytes += (long) image.length * times;
                     // the fragment stays: it can pick a view of an SVG
                     int hash = unescaped.indexOf('#');

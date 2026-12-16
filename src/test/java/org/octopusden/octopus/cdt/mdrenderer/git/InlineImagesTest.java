@@ -242,4 +242,60 @@ public class InlineImagesTest {
         assertTrue(html.contains("src=\"data:image/svg+xml;base64,eA==#a%20b\" alt=\"p\""));
         assertTrue(html.contains("src=\"data:image/svg+xml;base64,eA==#a)b\""));
     }
+
+    @Test
+    public void anotherUseOfTheSameFileThatFitsIsInlined() {
+        byte[] big = new byte[(int) (GitMarkdownFetcher.IMAGES_BYTES_LIMIT / 3) + 1];
+        List<String> asked = new ArrayList<>();
+        GitMarkdownFetcher.ImageSource images = path -> {
+            asked.add(path);
+            return big;
+        };
+
+        String result = GitMarkdownFetcher.inlineImages("[r]: chart.png\n\n![a][r] ![b][r] ![c][r] ![single](chart.png)\n", "", images);
+
+        assertTrue("the reference's repeats do not fit", result.startsWith("[r]: chart.png\n"));
+        assertTrue("one more use fits", result.contains("![single](data:image/png;base64,"));
+        assertEquals("loaded again for the use that fits", 2, asked.size());
+    }
+
+    @Test
+    public void keepsNoImageWhoseRepeatsDoNotFitAndDoesNotLoadItAgainForAUseThatCannotFit() {
+        byte[] big = new byte[(int) (GitMarkdownFetcher.IMAGES_BYTES_LIMIT / 3) + 1];
+        List<String> asked = new ArrayList<>();
+        GitMarkdownFetcher.ImageSource images = path -> {
+            asked.add(path);
+            return big;
+        };
+        StringBuilder markdown = new StringBuilder();
+        for (int i = 0; i < 50; i++) {
+            markdown.append("![a][r").append(i).append("] ![b][r").append(i).append("] ![c][r").append(i).append("]\n\n");
+        }
+        for (int i = 0; i < 50; i++) {
+            markdown.append("[r").append(i).append("]: f").append(i).append(".png\n");
+        }
+        markdown.append("[s]: f0.png\n\n![x][s] ![y][s] ![z][s]\n");
+
+        String result = GitMarkdownFetcher.inlineImages(markdown.toString(), "", images);
+
+        assertFalse(result.contains("data:"));
+        assertEquals("each file once; f0 is not asked again for a use it cannot fit", 50, asked.size());
+    }
+
+    @Test
+    public void anInlinedImageIsNotLoadedAgainAfterAUseThatDoesNotFit() {
+        byte[] image = new byte[(int) (GitMarkdownFetcher.IMAGES_BYTES_LIMIT * 3 / 10)];
+        List<String> asked = new ArrayList<>();
+        GitMarkdownFetcher.ImageSource images = path -> {
+            asked.add(path);
+            return image;
+        };
+        String markdown = "[a]: p.png\n\n![](p.png)\n\n[b]: p.png\n\n![](p.png)\n\n![][a] ![][a] ![][a] ![][a] ![][b] ![][b] ![][b] ![][b]\n";
+
+        String result = GitMarkdownFetcher.inlineImages(markdown, "", images);
+
+        assertTrue(result, result.startsWith("[a]: p.png\n\n![](data:image/png;base64,"));
+        assertTrue("the second single use fits too", result.contains("[b]: p.png\n\n![](data:image/png;base64,"));
+        assertEquals("dropped once before it was inlined, then kept", 2, asked.size());
+    }
 }
