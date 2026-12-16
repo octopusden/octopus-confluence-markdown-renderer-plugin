@@ -1,6 +1,7 @@
 package org.octopusden.octopus.cdt.mdrenderer.git;
 
 import org.junit.Test;
+import org.octopusden.octopus.cdt.mdrenderer.renderingengine.MarkdownRenderer;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -193,9 +194,11 @@ public class InlineImagesTest {
 
         assertEquals("![x](data:image/svg+xml;base64,eA==#detail)", result);
         assertEquals("[/map.svg]", requested.toString());
-        // the fragment as the renderer reads it, and only one that is safe to write back as it is
-        assertEquals("![x](data:image/svg+xml;base64,eA==#detail) ![y](data:image/svg+xml;base64,eA==#detail) ![z](data:image/svg+xml;base64,eA==)",
+        // the fragment as the renderer reads it, written back so that the renderer reads the same again
+        assertEquals("![x](data:image/svg+xml;base64,eA==#detail) ![y](data:image/svg+xml;base64,eA==#detail) ![z](data:image/svg+xml;base64,eA==#a\\)b)",
                 GitMarkdownFetcher.inlineImages("![x](map&#46;svg#detail) ![y](map.svg&num;detail) ![z](map.svg#a\\)b)", "", source));
+        assertEquals("![v](<data:image/svg+xml;base64,eA==#svgView\\(viewBox\\(0,0,200,200\\)\\)>) ![p](data:image/svg+xml;base64,eA==#a%20b)",
+                GitMarkdownFetcher.inlineImages("![v](<map.svg#svgView(viewBox(0,0,200,200))>) ![p](map.svg#a%20b)", "", source));
     }
 
     @Test
@@ -204,5 +207,39 @@ public class InlineImagesTest {
 
         assertEquals("the link must not point to the image data", markdown, GitMarkdownFetcher.inlineImages(markdown, "", source));
         assertTrue(requested.isEmpty());
+    }
+
+    @Test
+    public void countsEveryUseOfAReferenceImageAgainstTheLimit() {
+        byte[] big = new byte[(int) (GitMarkdownFetcher.IMAGES_BYTES_LIMIT / 3) + 1];
+        GitMarkdownFetcher.ImageSource bigImages = path -> big;
+        String used3Times = "![a][r] ![b][r] ![c][r]\n\n[r]: big.png\n";
+        String used2Times = "![a][r] ![b][r]\n\n[r]: big.png\n";
+
+        assertEquals("the renderer would repeat it 3 times: over the limit", used3Times, GitMarkdownFetcher.inlineImages(used3Times, "", bigImages));
+        assertTrue("2 times fit", GitMarkdownFetcher.inlineImages(used2Times, "", bigImages).contains("[r]: data:image/png;base64,"));
+    }
+
+    @Test
+    public void aReferenceTooBigForItsRepeatsLeavesRoomForSmallerImages() {
+        byte[] big = new byte[(int) (GitMarkdownFetcher.IMAGES_BYTES_LIMIT / 3) + 1];
+        GitMarkdownFetcher.ImageSource images = path -> path.endsWith("big.png") ? big : new byte[1];
+
+        String result = GitMarkdownFetcher.inlineImages("[r]: big.png\n\n![a][r] ![b][r] ![c][r] ![small](s.png)\n", "", images);
+
+        assertTrue(result, result.startsWith("[r]: big.png\n"));
+        assertTrue(result.contains("![small](data:image/png;base64,AA==)"));
+    }
+
+    @Test
+    public void theRendererShowsTheFragmentItWouldHaveShownForThePath() {
+        String markdown = "![v](<map.svg#svgView(viewBox(0,0,200,200))>) ![s](map.svg#a&#32;b) ![p](map.svg#a%20b) ![q](map.svg#a\\)b)";
+
+        String html = new MarkdownRenderer().fetchAndRender(() -> GitMarkdownFetcher.inlineImages(markdown, "", source));
+
+        assertTrue(html, html.contains("src=\"data:image/svg+xml;base64,eA==#svgView(viewBox(0,0,200,200))\""));
+        assertTrue(html.contains("src=\"data:image/svg+xml;base64,eA==#a%20b\" alt=\"s\""));
+        assertTrue(html.contains("src=\"data:image/svg+xml;base64,eA==#a%20b\" alt=\"p\""));
+        assertTrue(html.contains("src=\"data:image/svg+xml;base64,eA==#a)b\""));
     }
 }

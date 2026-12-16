@@ -215,7 +215,7 @@ Images can be embedded in two ways:
   The path is read as markdown reads it: `%XX` (UTF-8) and backslash escapes are decoded, a `?query` is dropped, a `#fragment` is kept (it can pick an SVG view).
 
 A markdown file larger than 10 MB is not loaded, whatever the source (for Git this also applies to an image).
-Images of one markdown file are embedded up to 10 MB in total, each image is loaded once however often it is used; the images over that limit keep their path.
+Images of one markdown file are embedded up to 10 MB in total, counting an image as often as it is shown (it is loaded once); the images over that limit keep their path.
 
 Supported Confluence extensions:
 

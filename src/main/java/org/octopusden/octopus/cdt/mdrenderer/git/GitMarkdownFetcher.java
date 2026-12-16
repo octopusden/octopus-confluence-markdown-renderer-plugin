@@ -56,7 +56,8 @@ import java.util.regex.Pattern;
 public final class GitMarkdownFetcher implements IMarkdownFetcher {
     // http://..., data:..., //host/..., #anchor: nothing to load from the repository
     private static final Pattern PERCENT_RUN = Pattern.compile("(%[0-9A-Fa-f]{2})+");
-    private static final Pattern PLAIN_FRAGMENT = Pattern.compile("#[A-Za-z0-9._~:@!$*+,;=/?-]*");
+    // punctuation a fragment keeps as it is in markdown, the rest is backslash-escaped
+    private static final String FRAGMENT_SAFE = "._~:@!$*+,;=/?-%";
     private static final Pattern NOT_RELATIVE = Pattern.compile("^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#)");
     private static final Map<String, String> IMAGE_TYPES = new HashMap<>();
     static {
@@ -556,11 +557,13 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
             return fileText;
         }
         List<BasedSequence> urls = new ArrayList<>();
+        // a definition is rewritten once, but the renderer puts its data into every image that uses it: each use counts against the limit
+        Map<BasedSequence, Integer> uses = new IdentityHashMap<>();
         try {
             Document document = (Document) MarkdownRenderer.parse(fileText);
             // a reference image (![a][ref]) takes its path from the definition ([ref]: path), which is rewritten once however often it is used.
             // shortcut: a definition that a link uses too is left alone (the link would point to the data), rewrite each image use if that matters
-            Set<Reference> imageReferences = Collections.newSetFromMap(new IdentityHashMap<>());
+            Map<Reference, Integer> imageReferences = new IdentityHashMap<>();
             Set<Reference> linkReferences = Collections.newSetFromMap(new IdentityHashMap<>());
             // iterative walk: deeply nested markdown does not recurse here
             for (Node node : document.getDescendants()) {
@@ -571,16 +574,17 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
                 if (node instanceof Image) {
                     urls.add(((Image) node).getUrl());
                 } else if (node instanceof ImageRef) {
-                    imageReferences.add(((ImageRef) node).getReferenceNode(document));
+                    imageReferences.merge(((ImageRef) node).getReferenceNode(document), 1, Integer::sum);
                 } else if (node instanceof LinkRef) {
                     linkReferences.add(((LinkRef) node).getReferenceNode(document));
                 }
             }
-            for (Reference reference : imageReferences) {
+            imageReferences.forEach((reference, count) -> {
                 if (reference != null && !linkReferences.contains(reference)) {
                     urls.add(reference.getUrl());
+                    uses.put(reference.getUrl(), count);
                 }
-            }
+            });
         } catch (StackOverflowError e) {
             // the renderer fails on this markdown as well and says why
             return fileText;
@@ -602,6 +606,7 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
             String mimeType = NOT_RELATIVE.matcher(unescaped).find() ? null : IMAGE_TYPES.get(extension(relativePath));
             String replacement = rawPath;
             if (mimeType != null) {
+                int times = uses.getOrDefault(url, 1);
                 String imagePath = imageBasicPath + (relativePath.startsWith("/") ? relativePath : "/" + relativePath);
                 if (!loaded.containsKey(imagePath)) {
                     byte[] image = null;
@@ -609,9 +614,12 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
                     if (inlinedBytes < IMAGES_BYTES_LIMIT && !Thread.currentThread().isInterrupted()) {
                         try {
                             image = images.get(imagePath);
-                            if (image != null && inlinedBytes + image.length > IMAGES_BYTES_LIMIT) {
-                                // does not fit: nothing more is loaded, and the image is not kept in memory
-                                inlinedBytes = IMAGES_BYTES_LIMIT;
+                            if (image != null && inlinedBytes + (long) image.length * times > IMAGES_BYTES_LIMIT) {
+                                if (inlinedBytes + image.length > IMAGES_BYTES_LIMIT) {
+                                    // does not fit even once: nothing more is loaded
+                                    inlinedBytes = IMAGES_BYTES_LIMIT;
+                                }
+                                // only its repeats do not fit: smaller images after it still may. Not kept in memory either way
                                 image = null;
                             }
                         } catch (Exception e) {
@@ -622,19 +630,34 @@ public final class GitMarkdownFetcher implements IMarkdownFetcher {
                     loaded.put(imagePath, image);
                 }
                 byte[] image = loaded.get(imagePath);
-                if (image != null && inlinedBytes + image.length <= IMAGES_BYTES_LIMIT) {
-                    inlinedBytes += image.length;
-                    // the fragment stays (it can pick a view of an SVG), if it can be written into markdown as it is
+                if (image != null && inlinedBytes + (long) image.length * times <= IMAGES_BYTES_LIMIT) {
+                    inlinedBytes += (long) image.length * times;
+                    // the fragment stays: it can pick a view of an SVG
                     int hash = unescaped.indexOf('#');
-                    String fragment = hash < 0 ? "" : unescaped.substring(hash);
                     replacement = "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(image)
-                            + (PLAIN_FRAGMENT.matcher(fragment).matches() ? fragment : "");
+                            + (hash < 0 ? "" : markdownFragment(unescaped.substring(hash)));
                 }
             }
             markdownBuilder.append(replacement);
             cursor = url.getEndOffset();
         }
         return markdownBuilder.append(fileText.substring(cursor)).toString();
+    }
+
+    /**
+     * The fragment written back into a markdown destination so that the renderer reads it unchanged: ASCII punctuation
+     * that could end or change the destination is backslash-escaped, a space or control character is percent-encoded as the renderer does.
+     */
+    private static String markdownFragment(String fragment) {
+        StringBuilder written = new StringBuilder("#");
+        for (char c : fragment.substring(1).toCharArray()) {
+            if (Character.isWhitespace(c) || Character.isISOControl(c)) {
+                written.append(URLEncoder.encode(String.valueOf(c), StandardCharsets.UTF_8).replace("+", "%20"));
+                continue;
+            }
+            written.append(FRAGMENT_SAFE.indexOf(c) < 0 && c < 128 && !Character.isLetterOrDigit(c) ? "\\" : "").append(c);
+        }
+        return written.toString();
     }
 
     /** Each run of %XX as UTF-8 bytes; a "%" that starts no such sequence is part of the name. */
