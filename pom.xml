@@ -27,10 +27,11 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <confluence.version>8.5.4</confluence.version>
         <confluence.rest-common.version>7.2.1</confluence.rest-common.version>
+        <flexmark.version>0.64.8</flexmark.version>
         <!-- atlassian-plugin packaging unpacks the dependencies into target/classes; analyse only our own classes -->
         <spotbugs.onlyAnalyze>org.octopusden.octopus.cdt.mdrenderer.-</spotbugs.onlyAnalyze>
-        <!-- Ratchet: 22 SpotBugs findings exist today (EI_EXPOSE_REP*, unwritten fields, serializable fields); lower it as they are fixed, never raise it -->
-        <octopus.quality.maxViolations.spotbugs>22</octopus.quality.maxViolations.spotbugs>
+        <!-- Ratchet: 14 SpotBugs findings exist today (EI_EXPOSE_REP*, serializable fields); lower it as they are fixed, never raise it -->
+        <octopus.quality.maxViolations.spotbugs>14</octopus.quality.maxViolations.spotbugs>
     </properties>
 
     <repositories>
@@ -63,8 +64,18 @@
         </dependency>
         <dependency>
             <groupId>com.vladsch.flexmark</groupId>
-            <artifactId>flexmark-all</artifactId>
-            <version>0.64.8</version>
+            <artifactId>flexmark</artifactId>
+            <version>${flexmark.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.vladsch.flexmark</groupId>
+            <artifactId>flexmark-ext-tables</artifactId>
+            <version>${flexmark.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.vladsch.flexmark</groupId>
+            <artifactId>flexmark-ext-toc</artifactId>
+            <version>${flexmark.version}</version>
         </dependency>
         <dependency>
             <groupId>com.google.code.gson</groupId>
@@ -105,7 +116,8 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
             <version>2.0.4</version>
-            <scope>test</scope>
+            <!-- GitMarkdownFetcher logs through slf4j; Confluence provides it at runtime -->
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>javax.servlet</groupId>
@@ -123,11 +135,6 @@
             <artifactId>atlassian-rest-common</artifactId>
             <version>${confluence.rest-common.version}</version>
             <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.json</groupId>
-            <artifactId>json</artifactId>
-            <version>20240205</version>
         </dependency>
     </dependencies>
 
@@ -156,6 +163,16 @@
             </plugins>
         </pluginManagement>
         <plugins>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <configuration>
+                    <!-- atlassian-plugin packaging unpacks the dependencies into target/classes; measure only our own classes -->
+                    <includes>
+                        <include>org/octopusden/octopus/cdt/mdrenderer/**</include>
+                    </includes>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>com.atlassian.maven.plugins</groupId>
                 <artifactId>confluence-maven-plugin</artifactId>

@@ -16,6 +16,7 @@
         <dependency>confluence.editor.actions:editor-macro-browser</dependency>
         <dependency>com.atlassian.auiplugin:ajs</dependency>
         <resource type="download" name="dynamic-fields-logic.js" location="js/dynamic-fields-logic.js"/>
+        <resource type="download" name="macro-dialog.css" location="css/macro-dialog.css"/>
     </web-resource>
 
     <rest key="mdrendered-rest-resource" path="/mdrenderer_rest" version="1.0">
@@ -27,6 +28,11 @@
         <interface>com.atlassian.sal.api.pluginsettings.PluginSettingsFactory</interface>
     </component-import>
 
+    <component-import key="mdrenderer-clusterlockservice">
+        <description>Cluster-wide lock, so that two changes of the sources list do not overwrite each other</description>
+        <interface>com.atlassian.beehive.ClusterLockService</interface>
+    </component-import>
+
     <component key="mdrenderer-settingscomponent"
                class="org.octopusden.octopus.cdt.mdrenderer.parmspersistence.MarkdownRendererSettings">
         <description>Module setting the class responsible for data persistence</description>
@@ -35,6 +41,7 @@
     <xhtml-macro key="mdrenderer-macro"
                  name="mdrenderer-macro"
                  class="org.octopusden.octopus.cdt.mdrenderer.MarkdownRendererMacro"
+                 documentation-url="https://github.com/octopusden/octopus-confluence-markdown-renderer-plugin"
                  icon="/download/resources/${project.artifactId}/images/mdRendererIcon.png">
         <category name="formatting"/>
         <description>${project.description}</description>
@@ -63,11 +70,23 @@
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>
+            <parameter name="hideFileHeaders" type="boolean" required="false" default="false">
+                <option key="showNameInPlaceholder" value="false"/>
+                <option key="showValueInPlaceholder" value="false"/>
+            </parameter>
             <parameter name="plainUrl" type="string" required="true" default="">
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>
             <parameter name="branch" type="string" required="false" default="">
+                <option key="showNameInPlaceholder" value="false"/>
+                <option key="showValueInPlaceholder" value="false"/>
+            </parameter>
+            <parameter name="refSwitcher" type="boolean" required="false" default="false">
+                <option key="showNameInPlaceholder" value="false"/>
+                <option key="showValueInPlaceholder" value="false"/>
+            </parameter>
+            <parameter name="refFilter" type="string" required="false" default="refs/(heads|tags)/.*">
                 <option key="showNameInPlaceholder" value="false"/>
                 <option key="showValueInPlaceholder" value="false"/>
             </parameter>
@@ -81,9 +100,13 @@
         <description>Module setting the admin space support</description>
         <label key="Markdown Renderer"/>
         <link id="md-renderer-space-tools-id">/plugins/${project.artifactId}/manageSources.action?key=$generalUtil.urlEncode($helper.spaceKey)</link>
-        <condition class="com.atlassian.confluence.plugin.descriptor.web.conditions.SpacePermissionCondition">
-            <param name="permission">administer</param>
-        </condition>
+        <!-- a Confluence administrator manages the sources from any space (the screen lets them in too) -->
+        <conditions type="OR">
+            <condition class="com.atlassian.confluence.plugin.descriptor.web.conditions.SpacePermissionCondition">
+                <param name="permission">administer</param>
+            </condition>
+            <condition class="com.atlassian.confluence.plugin.descriptor.web.conditions.ConfluenceAdministratorCondition"/>
+        </conditions>
     </web-item>
 
     <struts key="mdrenderer-admin-space-screens">

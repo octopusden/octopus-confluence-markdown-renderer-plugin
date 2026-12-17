@@ -1,0 +1,8 @@
+{
+  "name": "markdown-renderer-screenshots",
+  "private": true,
+  "description": "Retakes the README screenshots of the Sources screen from the local test Confluence",
+  "dependencies": {
+    "puppeteer-core": "24.43.1"
+  }
+}

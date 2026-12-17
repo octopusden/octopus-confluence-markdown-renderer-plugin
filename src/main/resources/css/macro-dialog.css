@@ -1,0 +1,54 @@
+/* The macro browser dialog is shared by all macros; :has() limits these rules to ours (it has the sourceName field) */
+
+/* Bigger dialog: AUI sets width, height and the centering margins inline, so they need !important; each margin stays half of its size to keep the dialog centered */
+#macro-browser-dialog:has(#macro-param-sourceName) {
+    --md-dialog-height: min(900px, 88vh);
+    width: min(1100px, 92vw) !important;
+    height: var(--md-dialog-height) !important;
+    margin-left: calc(min(1100px, 92vw) / -2) !important;
+    margin-top: calc(var(--md-dialog-height) / -2) !important;
+}
+
+/* 114px is the dialog's header plus footer, the panels get the rest */
+#macro-browser-dialog:has(#macro-param-sourceName) .dialog-panel-body.macro-input-panel {
+    height: calc(var(--md-dialog-height) - 114px) !important;
+}
+
+/* Parameters column takes 35% (the preview the rest) and inputs fill it instead of scrolling */
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-input-fields {
+    width: 35%;
+}
+
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-input-fields input,
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-input-fields select,
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-input-fields textarea,
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-input-fields .aui-select2-container {
+    max-width: 100%;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+/* the width rule above must not stretch the toggles' checkboxes */
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-input-fields input[type="checkbox"] {
+    width: auto;
+}
+
+/* The stock preview is an iframe fixed at 386px (min-height 385px for its box): let it fill the container under the header instead */
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-preview-container {
+    display: flex;
+    flex-direction: column;
+}
+
+#macro-browser-dialog:has(#macro-param-sourceName) .macro-preview-header {
+    flex: 0 0 auto;
+}
+
+#macro-browser-dialog:has(#macro-param-sourceName) #macro-browser-preview {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+#macro-browser-dialog:has(#macro-param-sourceName) #macro-browser-preview iframe {
+    display: block; /* an inline iframe leaves a few pixels under it for the text baseline, and the container would scroll */
+    height: 100%;
+}
