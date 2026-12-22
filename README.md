@@ -5,6 +5,25 @@ Rendering is performed using [flexmark-java](https://github.com/vsch/flexmark-ja
 
 > **Note:** Confluence search does not work on such pages as their content is actually not present in Confluence database but rendered in real-time upon page opening.
 
+## Upgrading to version 3.x
+
+Pages that use the macro need no change: the macro keeps its name and parameters, and the configured sources and the "Allow Plain URL" setting are kept.
+
+The plugin key changed over time: the internal 01.xx builds have `MarkdownRendererPlugin`, 2.0.0 has `confluence-markdown-macro`, 2.1.0 and later
+`markdown-renderer-plugin`. From 2.1.x, uploading 3.x is an ordinary update. From an older build "Manage apps" sees 3.x as another app that registers the
+same macro, so:
+
+1. In "Manage apps" uninstall the old "Markdown Renderer Plugin for Confluence" first, then upload the 3.x jar right away: in between, pages show
+   "unknown macro". If 3.x was uploaded first and the old app uninstalled after it, pages show "unknown macro" until 3.x is disabled and enabled again in
+   "Manage apps" (or Confluence restarts).
+2. Right after the upload, a Confluence Admin ticks "Raw HTML" for the sources whose markdown needs HTML (`<br>`, `<details>`, ...): every source starts
+   escaped. HTML on Plain URL pages is always shown as text.
+3. Sources configured before stay active. From now on Space Admins only add sources, which wait for approval (see [Source List Configuration](#source-list-configuration)).
+4. The Sources screen is at `/plugins/markdown-renderer-plugin/manageSources.action` (Space Tools -> Apps -> Markdown Renderer): bookmarks of the old address stop working.
+
+Going back to an older version makes pending and inactive sources usable again (delete those first), and saving the source list there drops the Raw HTML
+and status of every source.
+
 ## Administrator Configuration
 
 ### Source List Configuration
